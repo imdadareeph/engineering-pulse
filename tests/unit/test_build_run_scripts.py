@@ -1,4 +1,5 @@
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -99,9 +100,12 @@ def test_fake_lsof_on_path_refuses_wide_and_accepts_loopback(tmp_path: Path) -> 
 
 
 def test_missing_lsof_and_ss_refuses(tmp_path: Path) -> None:
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    env = {"PATH": str(empty), "HOME": str(tmp_path)}
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    real_dirname = shutil.which("dirname")
+    assert real_dirname is not None
+    (bindir / "dirname").symlink_to(real_dirname)
+    env = {"PATH": str(bindir), "HOME": str(tmp_path)}
     result = subprocess.run(
         ["/bin/bash", "-c", 'source "$1"; ollama_is_local', "bash", str(ROOT / "run.sh")],
         check=False,
