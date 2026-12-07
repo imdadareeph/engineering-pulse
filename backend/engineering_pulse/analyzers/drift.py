@@ -72,11 +72,7 @@ def generate_drift(
     finding_type: str | None = None,
 ) -> dict[str, Any]:
     record_dependency_inconsistencies(session, organization_id=organization_id, project_id=project_id)
-    written = _write_drift_findings(
-        session,
-        organization_id=organization_id,
-        project_id=project_id,
-    )
+    written = 0
     visible = visible_resource_keys(session, principal_id)
     findings = _visible_drift_findings(
         session,

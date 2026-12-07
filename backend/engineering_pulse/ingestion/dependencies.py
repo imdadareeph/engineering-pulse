@@ -143,6 +143,9 @@ def record_dependency_inconsistencies(
             _replace_evidence(session, finding_id, evidence_ids)
             written += 1
     _drop_stale(session, project_id, keep)
+    from engineering_pulse.ingestion.milestone2 import record_milestone2_findings
+
+    record_milestone2_findings(session, organization_id=organization_id, project_id=project_id)
     return written
 
 

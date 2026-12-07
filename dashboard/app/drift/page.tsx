@@ -15,6 +15,15 @@ type DriftFinding = {
   description: string;
   repository?: string;
   severity?: string;
+  metadata?: {
+    key_path?: string;
+    environment?: string;
+    present_in?: string[];
+    reference_environments?: string[];
+    coordinate?: string;
+    current_version?: string;
+    upgraded_version?: string;
+  };
   evidence?: Evidence[];
   correlation?: {
     jira_keys?: string[];
@@ -76,6 +85,25 @@ export default async function DriftPage({
               {finding.repository ? `${finding.repository}: ` : ""}
               {finding.title}
             </p>
+            {finding.metadata?.key_path ? (
+              <p className="muted">
+                {finding.metadata.key_path}
+                {finding.metadata.environment ? ` · ${finding.metadata.environment}` : ""}
+                {finding.metadata.present_in?.length
+                  ? ` · present in ${finding.metadata.present_in.join(", ")}`
+                  : ""}
+                {finding.metadata.reference_environments?.length
+                  ? ` · compared with ${finding.metadata.reference_environments.join(", ")}`
+                  : ""}
+              </p>
+            ) : null}
+            {finding.metadata?.coordinate ? (
+              <p className="muted">
+                {finding.metadata.coordinate}
+                {finding.metadata.current_version ? ` is ${finding.metadata.current_version}` : ""}
+                {finding.metadata.upgraded_version ? `, others are on ${finding.metadata.upgraded_version}` : ""}
+              </p>
+            ) : null}
             <p>{finding.description}</p>
             <p className="muted">
               Jira {listOrNone(correlation.jira_keys)} · Confluence {listOrNone(correlation.confluence_pages)} ·

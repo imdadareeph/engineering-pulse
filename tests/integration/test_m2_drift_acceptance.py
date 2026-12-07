@@ -68,15 +68,6 @@ CONFIG_TYPES = {TYPES["config_key_missing"], TYPES["config_drift_unticketed"]}
 COORD = "com.acme:billing-client"
 M2_SOURCES = QA_DIR / "sources_m2.yaml"
 VAULT = "svc-vault"
-XFAIL_DEP = pytest.mark.xfail(
-    strict=True, reason="Milestone 2: Gradle dependency parsing and cross-repo drift not built yet"
-)
-XFAIL_UPGRADE = pytest.mark.xfail(strict=True, reason="Milestone 2: DEPENDENCY_UPGRADE_MISSED not built yet")
-XFAIL_CFG = pytest.mark.xfail(strict=True, reason="Milestone 2: environment config drift not built yet")
-XFAIL_ACL = pytest.mark.xfail(
-    strict=True, reason="Milestone 2: ACL-safe drift findings (no restricted repo names) not built yet"
-)
-
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -274,7 +265,6 @@ def test_gradle_dependency_is_parsed_with_evidence(m2: dict[str, Any]) -> None:
     assert rows and any("build.gradle" in item["blob"] for item in rows)
 
 
-@XFAIL_UPGRADE
 def test_upgrade_missed_for_repo_left_behind_by_ticket(m2: dict[str, Any]) -> None:
     """ENG-201 upgraded billing-client to 1.2.0 in svc-orders and svc-notify; svc-payments was not."""
     session: Session = m2["session"]
@@ -410,7 +400,6 @@ def test_api_qa_dev_responses_omit_restricted_repo_and_hidden_version(m2: dict[s
 
 
 # --------------------------------------------------------------------------- environment config drift
-@XFAIL_CFG
 def test_missing_key_per_environment(m2: dict[str, Any]) -> None:
     """A key present in a sibling environment but absent from one is reported per environment."""
     session: Session = m2["session"]
@@ -431,7 +420,6 @@ def test_missing_key_per_environment(m2: dict[str, Any]) -> None:
             assert item["evidence"], "missing-key finding must cite evidence"
 
 
-@XFAIL_CFG
 def test_unticketed_config_drift_between_environments(m2: dict[str, Any]) -> None:
     """prod payments.timeout-ms differs from dev/staging with no Jira key on the change."""
     session: Session = m2["session"]
@@ -468,7 +456,6 @@ def test_unticketed_config_drift_between_environments(m2: dict[str, Any]) -> Non
     ]
 
 
-@XFAIL_CFG
 def test_environment_specific_values_are_not_drift_and_never_exposed(m2: dict[str, Any]) -> None:
     """Endpoints and secret references differ per environment by design; no values are reported."""
     session: Session = m2["session"]
@@ -488,7 +475,6 @@ def test_environment_specific_values_are_not_drift_and_never_exposed(m2: dict[st
 
 
 # --------------------------------------------------------------------------- access control
-@XFAIL_ACL
 def test_dev_cannot_see_config_drift_from_restricted_repo(m2: dict[str, Any]) -> None:
     """svc-vault is readable by group security only. qa-dev findings and report never name it."""
     session: Session = m2["session"]
@@ -510,7 +496,6 @@ def test_dev_cannot_see_config_drift_from_restricted_repo(m2: dict[str, Any]) ->
 
 
 # --------------------------------------------------------------------------- idempotence and canary
-@XFAIL_DEP
 def test_reingest_creates_no_duplicate_drift_findings(m2: dict[str, Any]) -> None:
     session: Session = m2["session"]
 
@@ -542,7 +527,6 @@ def test_reingest_creates_no_duplicate_drift_findings(m2: dict[str, Any]) -> Non
     assert (0 if not second else duplicates / len(second)) == 0
 
 
-@XFAIL_CFG
 def test_canary_never_appears_in_drift_outputs(m2: dict[str, Any]) -> None:
     session: Session = m2["session"]
     drift = _drift_rows(_all_findings(session))
