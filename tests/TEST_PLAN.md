@@ -114,3 +114,63 @@ Config findings store key paths and hashes only. Raw values (and `${PAYMENTS_CLI
 | Tests write tokens under a temp dir, not `data/` | `test_tests_write_tokens_under_tmp_path_not_data_dir` (needs `tests/integration/test_change_radar.py` to set `PULSE_DATA_DIR`, or `tests/conftest.py` to) |
 
 Tests that issue tokens set `PULSE_DATA_DIR` to a `tmp_path` folder through the `token_dir` fixture.
+
+## Milestone 3: Architecture Intelligence (service and dependency map)
+Acceptance tests live in `tests/integration/test_m3_architecture_acceptance.py`. Every test that needs the new feature is `xfail(strict=True, reason="Milestone 3: ...")`. Builder removes each marker when the feature lands; a strict xfail that starts passing fails CI on purpose. Contract names are mapped once, in `CONTRACT` and `KINDS` at the top of the file. Ground truth: `tests/fixtures/qa_org/expected_architecture_m3.json`. Engine code is not touched by the QA branch, and this branch merges only after #8.
+
+### Rules the tests enforce
+- **No builds.** The map comes from static parsing of `pom.xml`, `build.gradle`, Spring `application-{env}.yml` and git history. During ingestion only `git` may be spawned; any `mvn`, `mvnw`, `gradle`, `gradlew` (or any other program, or a shell) fails the test. The fixture's `mvnw` and `gradlew` are tripwires that write `BUILD_RAN` if executed.
+- **Access.** `svc-vault` is readable by group `security` only. qa-dev must not see it in nodes, edges in either direction, edge evidence, counts, descriptions, attributes, API bodies, headers or exports. An edge is visible only when both ends are visible. qa-security sees all of it. Access is checked on every query (revoking the grant hides it on the next call).
+- **Secrets.** Config values are never stored. `svc-orders` `application-dev.yml` carries a literal `EPCANARY-` secret on the same file as its service edges: the edges must still be found, the secret line must not be cited, and the canary appears nowhere.
+
+### Fixture additions (`tests/fixtures/qa_org/build_architecture_m3.py`)
+The milestone 1 and 2 builder `build_fixture_org.py` is unchanged, so every older test sees the same org. The M3 builder calls it (same delete guard, `.ep-fixture-org` marker) and adds fixed-date overlay commits (2026-11-26 and 2026-11-27):
+- svc-orders: `application-dev.yml` and `application-prod.yml` with `orders.{payments,notify,vault}.base-url` (dev has a literal canary `api-key`, prod a `${...}` reference), and a `mvnw` tripwire.
+- svc-payments: `payments.notify.base-url: http://svc-notify` in dev, staging and prod, and a `gradlew` tripwire.
+- svc-vault: `vault.payments.base-url: http://svc-payments:8080` in prod, plus a commit `ENG-201 note billing-client upgrade plan` (a Jira key shared with orders and notify).
+- Existing external endpoints (`*.gateway.fixture.invalid`, `notify.endpoint`) must not become service edges.
+
+### Proposed contracts
+| Item | Proposal |
+| --- | --- |
+| Ingest | `engineering_pulse.ingestion.architecture.record_architecture(session, *, organization_id, project_id, data_dir)`: reads the git mirrors under `data_dir` statically |
+| Query | `engineering_pulse.analyzers.architecture.build_service_map(session, *, principal_id) -> dict`: the access-filtered map, same JSON as the graph endpoint |
+| API | `GET /api/v1/architecture/services`, `GET /api/v1/architecture/graph`, `GET /api/v1/architecture/export?format=json` (the test lists `EXPORT_FORMATS`; add `backstage` or `structurizr` there and every leak test covers it) |
+| Node | `{"id": "service:<repo>" or "library:<group>:<artifact>", "kind": "service"/"library", "name", "attributes"}` |
+| Edge kinds | `DEPENDS_ON_LIBRARY` (service to library, pom or gradle, `attributes.version`), `CALLS_SERVICE` (service to service from a `*base-url` config value whose host is a known service; one edge per pair, `environments` lists every env), `CO_CHANGED_WITH` (two services whose commits share a Jira key; source < target; `attributes.shared_jira_keys`, `attributes.weight`) |
+| Edge | `{"id", "kind", "source", "target", "environments", "attributes", "evidence"}` |
+| Evidence | `{"type": "file", "repo", "path", "line"[, "environment"]}` or `{"type": "commit", "repo", "sha"}` (the test matches the sha by prefix, at least 7 characters) |
+| Counts | `{"counts": {"services", "libraries", "edges"}}` on the graph, and per service `library_count`, `outbound_count`, `inbound_count`, `co_change_count` on `/services`, all computed from what the caller can see |
+
+The answer key is a proposal. Builder may rename names or reshape fields in one place; the semantics (which edges exist per principal, evidence, counts, no build, no leak) are the acceptance criteria.
+
+### Expected map (counts per view)
+| View | Services | Libraries | Edges |
+| --- | --- | --- | --- |
+| qa-dev | 4 (svc-legacy, svc-notify, svc-orders, svc-payments) | 2 (billing-client, shared-lib) | 11: 7 library, 3 service calls (orders to payments, orders to notify, payments to notify), 1 co-change (notify with orders) |
+| qa-security | 5 (adds svc-vault) | 2 | 16: adds vault library edge, orders to vault, vault to payments, and two vault co-change edges |
+
+### Test map
+| Feature | Test |
+| --- | --- |
+| Answer key equals an independent parse of the fixture (ElementTree, regex, yaml, `git log`), lines and commits exist (runs today, no xfail) | `test_answer_key_matches_independent_parse_of_fixture_org` |
+| Key views follow "both ends visible"; counts add up; dev view names no vault; evidence never cites a secret line (runs today, no xfail) | `test_answer_key_views_follow_the_access_rule` |
+| M3 builder keeps the delete guard and arms the tripwires (runs today, no xfail) | `test_m3_builder_keeps_the_delete_guard_and_tripwires` |
+| Service nodes discovered, svc-legacy has only its library edge | `test_service_nodes_discovered` |
+| Library edges from Maven and Gradle with file and line evidence | `test_library_edges_from_maven_and_gradle_with_evidence` |
+| Service edges from per-env Spring config, all environments, evidence | `test_service_to_service_edges_from_config_with_evidence` |
+| External URLs do not become nodes or edges | `test_external_urls_do_not_become_service_edges` |
+| Co-change edges from a shared Jira key, with commits from both repos | `test_co_change_edges_from_shared_jira_key_in_git_history` |
+| Literal secret next to an edge is never stored or shown, edge still found | `test_config_edges_do_not_leak_secret_values` |
+| qa-dev: no vault node, edges (both directions), evidence, counts, attributes or hidden library version | `test_qa_dev_map_omits_restricted_service_everywhere` |
+| qa-security sees the vault service and all its edges | `test_qa_security_sees_restricted_service_and_all_its_edges` |
+| Access is checked per query | `test_revoking_security_grant_hides_restricted_service_on_next_query` |
+| Re-ingest adds no node, edge or evidence; output deterministic | `test_reingest_is_idempotent_and_output_is_deterministic` |
+| No build subprocess (only `git` may spawn) and tripwires never run | `test_architecture_ingestion_runs_no_build_subprocess` |
+| API as qa-dev: non-empty, leak-free, correct counts, every export format | `test_api_qa_dev_architecture_is_non_empty_and_leak_free` |
+| API as qa-security includes the restricted service | `test_api_qa_security_architecture_includes_restricted_service` |
+| API needs a session token; forged header and unknown export format refused | `test_api_requires_a_session_token` |
+
+The three tests marked "runs today" are the only ones without an xfail marker. They check the answer key and fixture builder, need only git (no database), and import no new engine module.
+
+How QA checked the tests themselves: a throwaway reference implementation of the contract (not committed) made all 17 pass, and three mutations (edges to restricted nodes leaked, a `gradlew` run during ingestion, the canary in an edge attribute) each failed the matching tests.

@@ -1,0 +1,606 @@
+{
+ "as_of": "2026-12-01T00:00:00Z",
+ "note": "Proposed milestone 3 contract (Architecture Intelligence). Names are mapped once in CONTRACT at the top of tests/integration/test_m3_architecture_acceptance.py. Fixture: tests/fixtures/qa_org/build_architecture_m3.py (the milestone 1/2 org plus overlay commits). Static parsing only: pom.xml, build.gradle, application-{env}.yml and git history. No build is ever run. File evidence lines are 1-based lines in the repo HEAD; 'match' is the text that must be on that line. Commit evidence is matched by repo and subject. qa-dev must never see svc-vault in any form.",
+ "restricted_service": "svc-vault",
+ "node_kinds": {
+  "service": "service",
+  "library": "library"
+ },
+ "edge_kinds": {
+  "DEPENDS_ON_LIBRARY": "service -> library, from pom.xml / build.gradle",
+  "CALLS_SERVICE": "service -> service, from Spring base-url style config; one edge per pair with all environments listed",
+  "CO_CHANGED_WITH": "service - service, from a Jira key shared by commits in both repos; source < target alphabetically"
+ },
+ "ignored_config_urls": [
+  "https://dev.gateway.fixture.invalid",
+  "https://staging.gateway.fixture.invalid",
+  "https://prod.gateway.fixture.invalid",
+  "https://new.notify.fixture.invalid",
+  "https://old.notify.fixture.invalid"
+ ],
+ "ignored_config_urls_reason": "Hosts that are not a known service are external endpoints and must not become service nodes or CALLS_SERVICE edges.",
+ "secret_config_keys": [
+  {
+   "repo": "svc-orders",
+   "path": "src/main/resources/application-dev.yml",
+   "key": "orders.payments.api-key",
+   "line": 4,
+   "literal_secret": true
+  },
+  {
+   "repo": "svc-orders",
+   "path": "src/main/resources/application-prod.yml",
+   "key": "orders.payments.api-key",
+   "line": 4,
+   "literal_secret": false
+  }
+ ],
+ "nodes": [
+  {
+   "id": "service:svc-legacy",
+   "kind": "service",
+   "name": "svc-legacy",
+   "repository": "svc-legacy",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ]
+  },
+  {
+   "id": "service:svc-notify",
+   "kind": "service",
+   "name": "svc-notify",
+   "repository": "svc-notify",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ]
+  },
+  {
+   "id": "service:svc-orders",
+   "kind": "service",
+   "name": "svc-orders",
+   "repository": "svc-orders",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ]
+  },
+  {
+   "id": "service:svc-payments",
+   "kind": "service",
+   "name": "svc-payments",
+   "repository": "svc-payments",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ]
+  },
+  {
+   "id": "service:svc-vault",
+   "kind": "service",
+   "name": "svc-vault",
+   "repository": "svc-vault",
+   "visible_to": [
+    "qa-security"
+   ]
+  },
+  {
+   "id": "library:com.acme:billing-client",
+   "kind": "library",
+   "name": "com.acme:billing-client",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ]
+  },
+  {
+   "id": "library:com.acme:shared-lib",
+   "kind": "library",
+   "name": "com.acme:shared-lib",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "kind": "DEPENDS_ON_LIBRARY",
+   "source": "service:svc-orders",
+   "target": "library:com.acme:shared-lib",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "attributes": {
+    "version": "3.0.0",
+    "build_file": "pom.xml"
+   },
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-orders",
+     "path": "pom.xml",
+     "line": 2,
+     "match": "<artifactId>shared-lib</artifactId><version>3.0.0</version>"
+    }
+   ],
+   "id": "DEPENDS_ON_LIBRARY|service:svc-orders|library:com.acme:shared-lib"
+  },
+  {
+   "kind": "DEPENDS_ON_LIBRARY",
+   "source": "service:svc-orders",
+   "target": "library:com.acme:billing-client",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "attributes": {
+    "version": "1.2.0",
+    "build_file": "pom.xml"
+   },
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-orders",
+     "path": "pom.xml",
+     "line": 2,
+     "match": "<artifactId>billing-client</artifactId><version>1.2.0</version>"
+    }
+   ],
+   "id": "DEPENDS_ON_LIBRARY|service:svc-orders|library:com.acme:billing-client"
+  },
+  {
+   "kind": "DEPENDS_ON_LIBRARY",
+   "source": "service:svc-payments",
+   "target": "library:com.acme:shared-lib",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "attributes": {
+    "version": "2.4.0",
+    "build_file": "pom.xml"
+   },
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-payments",
+     "path": "pom.xml",
+     "line": 2,
+     "match": "<artifactId>shared-lib</artifactId><version>2.4.0</version>"
+    }
+   ],
+   "id": "DEPENDS_ON_LIBRARY|service:svc-payments|library:com.acme:shared-lib"
+  },
+  {
+   "kind": "DEPENDS_ON_LIBRARY",
+   "source": "service:svc-payments",
+   "target": "library:com.acme:billing-client",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "attributes": {
+    "version": "1.1.0",
+    "build_file": "build.gradle"
+   },
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-payments",
+     "path": "build.gradle",
+     "line": 3,
+     "match": "com.acme:billing-client:1.1.0"
+    }
+   ],
+   "id": "DEPENDS_ON_LIBRARY|service:svc-payments|library:com.acme:billing-client"
+  },
+  {
+   "kind": "DEPENDS_ON_LIBRARY",
+   "source": "service:svc-notify",
+   "target": "library:com.acme:shared-lib",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "attributes": {
+    "version": "3.0.0",
+    "build_file": "pom.xml"
+   },
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-notify",
+     "path": "pom.xml",
+     "line": 2,
+     "match": "<artifactId>shared-lib</artifactId><version>3.0.0</version>"
+    }
+   ],
+   "id": "DEPENDS_ON_LIBRARY|service:svc-notify|library:com.acme:shared-lib"
+  },
+  {
+   "kind": "DEPENDS_ON_LIBRARY",
+   "source": "service:svc-notify",
+   "target": "library:com.acme:billing-client",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "attributes": {
+    "version": "1.2.0",
+    "build_file": "pom.xml"
+   },
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-notify",
+     "path": "pom.xml",
+     "line": 2,
+     "match": "<artifactId>billing-client</artifactId><version>1.2.0</version>"
+    }
+   ],
+   "id": "DEPENDS_ON_LIBRARY|service:svc-notify|library:com.acme:billing-client"
+  },
+  {
+   "kind": "DEPENDS_ON_LIBRARY",
+   "source": "service:svc-legacy",
+   "target": "library:com.acme:shared-lib",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "attributes": {
+    "version": "1.9.0",
+    "build_file": "pom.xml"
+   },
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-legacy",
+     "path": "pom.xml",
+     "line": 2,
+     "match": "<artifactId>shared-lib</artifactId><version>1.9.0</version>"
+    }
+   ],
+   "id": "DEPENDS_ON_LIBRARY|service:svc-legacy|library:com.acme:shared-lib"
+  },
+  {
+   "kind": "DEPENDS_ON_LIBRARY",
+   "source": "service:svc-vault",
+   "target": "library:com.acme:billing-client",
+   "visible_to": [
+    "qa-security"
+   ],
+   "attributes": {
+    "version": "1.0.0",
+    "build_file": "pom.xml"
+   },
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-vault",
+     "path": "pom.xml",
+     "line": 2,
+     "match": "<artifactId>billing-client</artifactId><version>1.0.0</version>"
+    }
+   ],
+   "id": "DEPENDS_ON_LIBRARY|service:svc-vault|library:com.acme:billing-client"
+  },
+  {
+   "kind": "CALLS_SERVICE",
+   "source": "service:svc-orders",
+   "target": "service:svc-payments",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "environments": [
+    "dev",
+    "prod"
+   ],
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-orders",
+     "path": "src/main/resources/application-dev.yml",
+     "line": 3,
+     "match": "http://svc-payments:8080",
+     "environment": "dev"
+    },
+    {
+     "type": "file",
+     "repo": "svc-orders",
+     "path": "src/main/resources/application-prod.yml",
+     "line": 3,
+     "match": "http://svc-payments:8443",
+     "environment": "prod"
+    }
+   ],
+   "id": "CALLS_SERVICE|service:svc-orders|service:svc-payments"
+  },
+  {
+   "kind": "CALLS_SERVICE",
+   "source": "service:svc-orders",
+   "target": "service:svc-notify",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "environments": [
+    "dev",
+    "prod"
+   ],
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-orders",
+     "path": "src/main/resources/application-dev.yml",
+     "line": 6,
+     "match": "http://svc-notify",
+     "environment": "dev"
+    },
+    {
+     "type": "file",
+     "repo": "svc-orders",
+     "path": "src/main/resources/application-prod.yml",
+     "line": 6,
+     "match": "http://svc-notify",
+     "environment": "prod"
+    }
+   ],
+   "id": "CALLS_SERVICE|service:svc-orders|service:svc-notify"
+  },
+  {
+   "kind": "CALLS_SERVICE",
+   "source": "service:svc-orders",
+   "target": "service:svc-vault",
+   "visible_to": [
+    "qa-security"
+   ],
+   "environments": [
+    "dev",
+    "prod"
+   ],
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-orders",
+     "path": "src/main/resources/application-dev.yml",
+     "line": 8,
+     "match": "http://svc-vault:8200",
+     "environment": "dev"
+    },
+    {
+     "type": "file",
+     "repo": "svc-orders",
+     "path": "src/main/resources/application-prod.yml",
+     "line": 8,
+     "match": "http://svc-vault:8200",
+     "environment": "prod"
+    }
+   ],
+   "id": "CALLS_SERVICE|service:svc-orders|service:svc-vault"
+  },
+  {
+   "kind": "CALLS_SERVICE",
+   "source": "service:svc-payments",
+   "target": "service:svc-notify",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "environments": [
+    "dev",
+    "prod",
+    "staging"
+   ],
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-payments",
+     "path": "src/main/resources/application-dev.yml",
+     "line": 11,
+     "match": "http://svc-notify",
+     "environment": "dev"
+    },
+    {
+     "type": "file",
+     "repo": "svc-payments",
+     "path": "src/main/resources/application-staging.yml",
+     "line": 13,
+     "match": "http://svc-notify",
+     "environment": "staging"
+    },
+    {
+     "type": "file",
+     "repo": "svc-payments",
+     "path": "src/main/resources/application-prod.yml",
+     "line": 9,
+     "match": "http://svc-notify",
+     "environment": "prod"
+    }
+   ],
+   "id": "CALLS_SERVICE|service:svc-payments|service:svc-notify"
+  },
+  {
+   "kind": "CALLS_SERVICE",
+   "source": "service:svc-vault",
+   "target": "service:svc-payments",
+   "visible_to": [
+    "qa-security"
+   ],
+   "environments": [
+    "prod"
+   ],
+   "evidence": [
+    {
+     "type": "file",
+     "repo": "svc-vault",
+     "path": "src/main/resources/application-prod.yml",
+     "line": 4,
+     "match": "http://svc-payments:8080",
+     "environment": "prod"
+    }
+   ],
+   "id": "CALLS_SERVICE|service:svc-vault|service:svc-payments"
+  },
+  {
+   "kind": "CO_CHANGED_WITH",
+   "source": "service:svc-notify",
+   "target": "service:svc-orders",
+   "visible_to": [
+    "qa-dev",
+    "qa-security"
+   ],
+   "attributes": {
+    "shared_jira_keys": [
+     "ENG-201"
+    ],
+    "weight": 1
+   },
+   "evidence": [
+    {
+     "type": "commit",
+     "repo": "svc-notify",
+     "subject": "ENG-201 bump billing-client to 1.2.0"
+    },
+    {
+     "type": "commit",
+     "repo": "svc-orders",
+     "subject": "ENG-201 bump billing-client to 1.2.0"
+    }
+   ],
+   "id": "CO_CHANGED_WITH|service:svc-notify|service:svc-orders"
+  },
+  {
+   "kind": "CO_CHANGED_WITH",
+   "source": "service:svc-notify",
+   "target": "service:svc-vault",
+   "visible_to": [
+    "qa-security"
+   ],
+   "attributes": {
+    "shared_jira_keys": [
+     "ENG-201"
+    ],
+    "weight": 1
+   },
+   "evidence": [
+    {
+     "type": "commit",
+     "repo": "svc-notify",
+     "subject": "ENG-201 bump billing-client to 1.2.0"
+    },
+    {
+     "type": "commit",
+     "repo": "svc-vault",
+     "subject": "ENG-201 note billing-client upgrade plan"
+    }
+   ],
+   "id": "CO_CHANGED_WITH|service:svc-notify|service:svc-vault"
+  },
+  {
+   "kind": "CO_CHANGED_WITH",
+   "source": "service:svc-orders",
+   "target": "service:svc-vault",
+   "visible_to": [
+    "qa-security"
+   ],
+   "attributes": {
+    "shared_jira_keys": [
+     "ENG-201"
+    ],
+    "weight": 1
+   },
+   "evidence": [
+    {
+     "type": "commit",
+     "repo": "svc-orders",
+     "subject": "ENG-201 bump billing-client to 1.2.0"
+    },
+    {
+     "type": "commit",
+     "repo": "svc-vault",
+     "subject": "ENG-201 note billing-client upgrade plan"
+    }
+   ],
+   "id": "CO_CHANGED_WITH|service:svc-orders|service:svc-vault"
+  }
+ ],
+ "views": {
+  "qa-dev": {
+   "nodes": [
+    "service:svc-legacy",
+    "service:svc-notify",
+    "service:svc-orders",
+    "service:svc-payments",
+    "library:com.acme:billing-client",
+    "library:com.acme:shared-lib"
+   ],
+   "edges": [
+    "DEPENDS_ON_LIBRARY|service:svc-orders|library:com.acme:shared-lib",
+    "DEPENDS_ON_LIBRARY|service:svc-orders|library:com.acme:billing-client",
+    "DEPENDS_ON_LIBRARY|service:svc-payments|library:com.acme:shared-lib",
+    "DEPENDS_ON_LIBRARY|service:svc-payments|library:com.acme:billing-client",
+    "DEPENDS_ON_LIBRARY|service:svc-notify|library:com.acme:shared-lib",
+    "DEPENDS_ON_LIBRARY|service:svc-notify|library:com.acme:billing-client",
+    "DEPENDS_ON_LIBRARY|service:svc-legacy|library:com.acme:shared-lib",
+    "CALLS_SERVICE|service:svc-orders|service:svc-payments",
+    "CALLS_SERVICE|service:svc-orders|service:svc-notify",
+    "CALLS_SERVICE|service:svc-payments|service:svc-notify",
+    "CO_CHANGED_WITH|service:svc-notify|service:svc-orders"
+   ],
+   "counts": {
+    "services": 4,
+    "libraries": 2,
+    "edges": 11
+   }
+  },
+  "qa-security": {
+   "nodes": [
+    "service:svc-legacy",
+    "service:svc-notify",
+    "service:svc-orders",
+    "service:svc-payments",
+    "service:svc-vault",
+    "library:com.acme:billing-client",
+    "library:com.acme:shared-lib"
+   ],
+   "edges": [
+    "DEPENDS_ON_LIBRARY|service:svc-orders|library:com.acme:shared-lib",
+    "DEPENDS_ON_LIBRARY|service:svc-orders|library:com.acme:billing-client",
+    "DEPENDS_ON_LIBRARY|service:svc-payments|library:com.acme:shared-lib",
+    "DEPENDS_ON_LIBRARY|service:svc-payments|library:com.acme:billing-client",
+    "DEPENDS_ON_LIBRARY|service:svc-notify|library:com.acme:shared-lib",
+    "DEPENDS_ON_LIBRARY|service:svc-notify|library:com.acme:billing-client",
+    "DEPENDS_ON_LIBRARY|service:svc-legacy|library:com.acme:shared-lib",
+    "DEPENDS_ON_LIBRARY|service:svc-vault|library:com.acme:billing-client",
+    "CALLS_SERVICE|service:svc-orders|service:svc-payments",
+    "CALLS_SERVICE|service:svc-orders|service:svc-notify",
+    "CALLS_SERVICE|service:svc-orders|service:svc-vault",
+    "CALLS_SERVICE|service:svc-payments|service:svc-notify",
+    "CALLS_SERVICE|service:svc-vault|service:svc-payments",
+    "CO_CHANGED_WITH|service:svc-notify|service:svc-orders",
+    "CO_CHANGED_WITH|service:svc-notify|service:svc-vault",
+    "CO_CHANGED_WITH|service:svc-orders|service:svc-vault"
+   ],
+   "counts": {
+    "services": 5,
+    "libraries": 2,
+    "edges": 16
+   }
+  }
+ },
+ "forbidden_for_qa-dev": {
+  "strings": [
+   "svc-vault"
+  ],
+  "library_versions": {
+   "com.acme:billing-client": [
+    "1.0.0"
+   ]
+  }
+ }
+}
