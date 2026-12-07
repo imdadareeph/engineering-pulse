@@ -6,20 +6,26 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 load_db_password() {
+  local xtrace=0 value
+  case $- in
+    *x*) xtrace=1; set +x ;;
+  esac
   if [[ -n "${PULSE_DB_PASSWORD:-}" ]]; then
     export PULSE_DB_PASSWORD
+    if [[ "$xtrace" -eq 1 ]]; then set -x; fi
     return 0
   fi
-  local value
   value="$("$python_bin" -c 'from engineering_pulse.security.keychain import get_secret
 import sys
 found = get_secret("db-password")
 sys.stdout.write(found or "")')" || value=""
   if [[ -z "$value" ]]; then
+    if [[ "$xtrace" -eq 1 ]]; then set -x; fi
     echo "PULSE_DB_PASSWORD is unset and keychain item db-password is missing. Refusing to start. There is no default password. Set the environment variable or store the keychain item the same way make up expects, then retry." >&2
     exit 1
   fi
   export PULSE_DB_PASSWORD="$value"
+  if [[ "$xtrace" -eq 1 ]]; then set -x; fi
 }
 
 # Host part of host:port. Bracketed IPv6 keeps the brackets: [::1]:11434 -> [::1].
@@ -74,10 +80,6 @@ judge_ollama_listeners() {
 }
 
 collect_ollama_listeners() {
-  if [[ -n "${PULSE_LSOF_CMD:-}" ]]; then
-    bash -c "$PULSE_LSOF_CMD"
-    return 0
-  fi
   if command -v lsof >/dev/null 2>&1; then
     lsof -nP -iTCP:11434 -sTCP:LISTEN -Fn 2>/dev/null || true
     return 0
@@ -86,7 +88,8 @@ collect_ollama_listeners() {
     ss -ltnH 'sport = :11434' 2>/dev/null || true
     return 0
   fi
-  echo "Neither lsof nor ss is available, so the Ollama listen address was not checked." >&2
+  echo "Neither lsof nor ss is available. Refusing to start because the Ollama listen address cannot be checked." >&2
+  return 1
 }
 
 ollama_host_is_local() {
@@ -130,11 +133,14 @@ main() {
     esac
   done
 
-  python_bin="${PYTHON:-python3}"
-  if [[ -x "$ROOT/.venv/bin/python" ]]; then
+  if [[ -n "${PYTHON:-}" ]]; then
+    python_bin="$PYTHON"
+  elif [[ -x "$ROOT/.venv/bin/python" ]]; then
     python_bin="$ROOT/.venv/bin/python"
   elif command -v python3.12 >/dev/null 2>&1; then
     python_bin="python3.12"
+  else
+    python_bin="python3"
   fi
 
   load_db_password
@@ -161,11 +167,15 @@ main() {
     make ingest-demo
   fi
 
-  local token
+  local token xtrace=0
+  case $- in
+    *x*) xtrace=1; set +x ;;
+  esac
   token="$("$python_bin" -c 'from engineering_pulse.security.session_token import issue_session_token
 import sys
 sys.stdout.write(issue_session_token("demo-user"))')"
   export PULSE_SESSION_TOKEN="$token"
+  if [[ "$xtrace" -eq 1 ]]; then set -x; fi
 
   api_pid=""
   cleanup() {

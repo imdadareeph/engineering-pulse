@@ -66,22 +66,122 @@ def test_loopback_ollama_listeners_pass() -> None:
         assert result.returncode == 0, f"{sample}\n{result.stderr}"
 
 
-def test_lsof_command_override_refuses_a_wide_bind() -> None:
-    result = subprocess.run(
-        [
-            "bash",
-            "-c",
-            'source "$1"; PULSE_LSOF_CMD="$2" ollama_is_local',
-            "bash",
-            str(ROOT / "run.sh"),
-            "printf '%s\\n' 'n0.0.0.0:11434'",
-        ],
+def _install(bindir: Path, name: str, body: str) -> None:
+    bindir.mkdir(parents=True, exist_ok=True)
+    path = bindir / name
+    path.write_text(body, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def test_fake_lsof_on_path_refuses_wide_and_accepts_loopback(tmp_path: Path) -> None:
+    bindir = tmp_path / "bin"
+    _install(bindir, "lsof", "#!/bin/sh\nprintf '%s\\n' 'n0.0.0.0:11434'\n")
+    env = dict(**{key: value for key, value in __import__("os").environ.items() if key != "PULSE_LSOF_CMD"})
+    env["PATH"] = f"{bindir}:{env.get('PATH', '')}"
+    wide = subprocess.run(
+        ["bash", "-c", 'source "$1"; ollama_is_local', "bash", str(ROOT / "run.sh")],
         check=False,
         capture_output=True,
         text=True,
+        env=env,
+    )
+    assert wide.returncode != 0
+    assert "not localhost" in wide.stderr
+    _install(bindir, "lsof", "#!/bin/sh\nprintf '%s\\n' 'n127.0.0.1:11434'\n")
+    loop = subprocess.run(
+        ["bash", "-c", 'source "$1"; ollama_is_local', "bash", str(ROOT / "run.sh")],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert loop.returncode == 0, loop.stderr
+
+
+def test_missing_lsof_and_ss_refuses(tmp_path: Path) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    env = {"PATH": str(empty), "HOME": str(tmp_path)}
+    result = subprocess.run(
+        ["/bin/bash", "-c", 'source "$1"; ollama_is_local', "bash", str(ROOT / "run.sh")],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
     )
     assert result.returncode != 0
-    assert "not localhost" in result.stderr
+    assert "Neither lsof nor ss" in result.stderr
+
+
+def test_secrets_stay_out_of_trace(tmp_path: Path) -> None:
+    password = "db-pass-zz-unique"
+    token = "sess-token-zz-unique"
+    bindir = tmp_path / "bin"
+    _install(
+        bindir,
+        "python3",
+        "#!/bin/sh\n"
+        "case \"$*\" in\n"
+        "  *get_secret*) printf '%s' '" + password + "' ;;\n"
+        "  *issue_session_token*) printf '%s' '" + token + "' ;;\n"
+        "esac\nexit 0\n",
+    )
+    _install(bindir, "lsof", "#!/bin/sh\nprintf '%s\\n' 'n127.0.0.1:11434'\n")
+    _install(bindir, "make", "#!/bin/sh\nexit 0\n")
+    _install(bindir, "docker", "#!/bin/sh\nexit 0\n")
+    env = {
+        "PATH": f"{bindir}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "PYTHON": str(bindir / "python3"),
+        "PULSE_DB_PASSWORD": "",
+    }
+    result = subprocess.run(
+        ["bash", "-x", str(ROOT / "run.sh")],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=ROOT,
+    )
+    combined = result.stdout + result.stderr
+    assert password not in combined
+    assert token not in combined
+
+
+def test_stop_does_not_pass_volume_flags(tmp_path: Path) -> None:
+    bindir = tmp_path / "bin"
+    record = tmp_path / "docker-args"
+    _install(
+        bindir,
+        "docker",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + str(record) + "'\nexit 0\n",
+    )
+    env = dict(**{key: value for key, value in __import__("os").environ.items()})
+    env["PATH"] = f"{bindir}:{env.get('PATH', '')}"
+    result = subprocess.run(
+        [str(ROOT / "run.sh"), "stop"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=ROOT,
+    )
+    assert result.returncode == 0, result.stderr
+    recorded = record.read_text(encoding="utf-8")
+    assert "compose" in recorded and "down" in recorded
+    assert "--volumes" not in recorded
+    assert " -v" not in f" {recorded}"
+    assert not recorded.strip().endswith("-v")
+
+
+def test_dashboard_flag_stays_on_loopback() -> None:
+    script = (ROOT / "run.sh").read_text(encoding="utf-8")
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "127.0.0.1:3000" in script
+    assert "--profile dashboard" in script
+    assert "127.0.0.1:3000:3000" in compose
+    assert "0.0.0.0:3000" not in compose
+    assert "PULSE_LSOF_CMD" not in script
 
 
 def test_configured_wide_ollama_host_is_refused() -> None:
