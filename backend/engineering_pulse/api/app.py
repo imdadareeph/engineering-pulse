@@ -111,6 +111,22 @@ def health(session: Session = Depends(get_session)) -> dict[str, Any]:
     }
 
 
+@app.get("/api/v1/about")
+def about(session: Session = Depends(get_session), principal: Any = Depends(get_principal)) -> dict[str, Any]:
+    """Read-only model settings. No API keys and no session token."""
+    require_any(session, principal, "data:read")
+    from engineering_pulse.llm.registry import public_llm_status
+
+    status = public_llm_status(get_settings())
+    write_audit(
+        principal_id=principal.id,
+        action="query",
+        resource_type="about",
+        detail={"provider": status["llm_provider"]},
+    )
+    return status
+
+
 @app.get("/api/v1/sources")
 def list_sources(
     session: Session = Depends(get_session),

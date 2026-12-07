@@ -1,4 +1,4 @@
-import { EvidenceList, Filters, Nav, firstParam, loadReport } from "../ui";
+import { AnswerLabel, EvidenceList, Filters, Nav, firstParam, loadReport } from "../ui";
 
 const DRIFT_TYPES = [
   "DEPENDENCY_VERSION_INCONSISTENT",
@@ -39,6 +39,7 @@ type DriftReport = {
   window?: { label?: string; start?: string; end?: string };
   findings?: DriftFinding[];
   evidence_references?: string[];
+  model?: { provider?: string; model?: string };
 };
 
 export default async function DriftPage({
@@ -71,6 +72,7 @@ export default async function DriftPage({
       {report.summary ? (
         <section className="card">
           <h2>Summary</h2>
+          <AnswerLabel provider={report.model?.provider} model={report.model?.model} />
           <p>{report.summary}</p>
         </section>
       ) : null}

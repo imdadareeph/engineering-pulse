@@ -9,8 +9,10 @@ from engineering_pulse.llm.allowlist import HostNotAllowed
 from engineering_pulse.llm.claude_cli import ClaudeToolsError
 from engineering_pulse.llm.guard import RemoteLLMDisabled
 from engineering_pulse.llm.ollama import build_model
+from engineering_pulse.llm.registry import public_llm_status
 from engineering_pulse.llm.stub import StubModel
 from engineering_pulse.security.redactor import redact_text
+from engineering_pulse.settings import Settings
 from engineering_pulse.vectorstore.pgvector_store import identities_conflict
 
 CANARY = "EPCANARY-" + ("a" * 20)
@@ -25,6 +27,28 @@ def _facts() -> dict[str, object]:
         "jira_links": [],
         "allowed_ids": [],
     }
+
+
+def test_public_status_has_no_secrets() -> None:
+    status = public_llm_status(
+        Settings(
+            llm_provider="anthropic",
+            llm_model="claude-sonnet",
+            allow_remote_llm=True,
+            embed_provider="ollama",
+            embed_model="nomic-embed-text",
+        )
+    )
+    assert status == {
+        "llm_provider": "anthropic",
+        "llm_model": "claude-sonnet",
+        "embed_provider": "ollama",
+        "embed_model": "nomic-embed-text",
+        "remote_llm_enabled": True,
+    }
+    blob = json.dumps(status)
+    assert "key" not in blob
+    assert "token" not in blob
 
 
 def test_stub_and_ollama_still_select() -> None:

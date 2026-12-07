@@ -81,7 +81,7 @@ export function EvidenceList({ uris }: { uris: string[] }) {
   );
 }
 
-export function Nav({ current }: { current: "radar" | "drift" }) {
+export function Nav({ current }: { current: "radar" | "drift" | "settings" }) {
   return (
     <p className="nav">
       <Link href="/">Overview</Link>
@@ -89,6 +89,61 @@ export function Nav({ current }: { current: "radar" | "drift" }) {
       {current === "radar" ? <strong>Change Radar</strong> : <Link href="/change-radar">Change Radar</Link>}
       {" · "}
       {current === "drift" ? <strong>Drift</strong> : <Link href="/drift">Drift</Link>}
+      {" · "}
+      {current === "settings" ? <strong>Settings</strong> : <Link href="/settings">Settings</Link>}
+    </p>
+  );
+}
+
+export type LlmAbout = {
+  llm_provider?: string;
+  llm_model?: string;
+  embed_provider?: string;
+  embed_model?: string;
+  remote_llm_enabled?: boolean;
+  detail?: string;
+};
+
+export function AnswerLabel({ provider, model }: { provider?: string; model?: string }) {
+  if (!provider && !model) {
+    return null;
+  }
+  return (
+    <p className="muted">
+      Answer from {provider || "unknown"} · {model || "unknown"}
+    </p>
+  );
+}
+
+export async function loadAbout(): Promise<LlmAbout> {
+  const sessionToken = process.env.PULSE_SESSION_TOKEN ?? "";
+  if (!sessionToken) {
+    return { detail: "PULSE_SESSION_TOKEN is required on the server. The dashboard does not put it in the browser." };
+  }
+  const response = await fetch(`${api}/api/v1/about`, {
+    headers: { authorization: `Bearer ${sessionToken}` },
+    cache: "no-store",
+  });
+  const payload = (await response.json()) as LlmAbout;
+  if (!response.ok) {
+    return { detail: String(payload.detail ?? `The API returned ${response.status}.`) };
+  }
+  return payload;
+}
+
+export async function RemoteBanner() {
+  let about: LlmAbout = {};
+  try {
+    about = await loadAbout();
+  } catch {
+    return null;
+  }
+  if (!about.remote_llm_enabled) {
+    return null;
+  }
+  return (
+    <p className="banner">
+      Redacted, access-filtered data leaves this Mac. Active cloud provider: {about.llm_provider}.
     </p>
   );
 }

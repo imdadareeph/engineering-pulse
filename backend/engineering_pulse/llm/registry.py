@@ -15,6 +15,20 @@ from engineering_pulse.llm.ollama import OllamaModel
 from engineering_pulse.llm.remote import RemoteChatModel
 from engineering_pulse.llm.stub import StubModel
 
+
+def public_llm_status(settings: Any) -> dict[str, Any]:
+    """Fields safe to show in the dashboard. Never includes keys or tokens."""
+    provider = str(settings.llm_provider)
+    remote = provider in REMOTE_PROVIDERS and bool(settings.allow_remote_llm)
+    return {
+        "llm_provider": provider,
+        "llm_model": str(settings.llm_model),
+        "embed_provider": str(settings.embed_provider),
+        "embed_model": str(settings.embed_model),
+        "remote_llm_enabled": remote,
+    }
+
+
 DEFAULT_ANTHROPIC = "https://api.anthropic.com"
 DEFAULT_OPENAI = "https://api.openai.com"
 DEFAULT_GEMINI = "https://generativelanguage.googleapis.com"

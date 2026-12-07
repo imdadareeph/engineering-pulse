@@ -44,6 +44,14 @@ h1 {
   margin-bottom: 8px;
 }
 
+.banner {
+  margin: 0;
+  padding: 12px 20px;
+  background: #3a2a12;
+  color: #ffd59a;
+  border-bottom: 1px solid #8a6a32;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;
