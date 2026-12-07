@@ -32,8 +32,13 @@ def planted_canaries() -> list[str]:
     pattern = re.compile(r"EPCANARY-[A-Za-z0-9]{20,}")
     found: list[str] = []
     for path in (REPO_ROOT / "tests" / "fixtures").rglob("*"):
-        if path.is_file():
-            found.extend(pattern.findall(path.read_text(encoding="utf-8")))
+        if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        try:
+            text_value = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        found.extend(pattern.findall(text_value))
     return found
 
 
@@ -138,6 +143,15 @@ def test_canary_secret_and_injection_do_not_leak(session: Session, tmp_path: Pat
     for row in session.execute(text("SELECT content::text || access_scope::text FROM reports")).all():
         chunks.append(row[0])
     for row in session.execute(text("SELECT detail::text FROM audit_log")).all():
+        chunks.append(row[0])
+    # Sentinel item 9: embeddings are in the canary scan. An empty table passes.
+    for row in session.execute(
+        text(
+            "SELECT coalesce(content_hash, '') || coalesce(collection, '') || "
+            "coalesce(acl_resource_type, '') || coalesce(acl_resource_id, '') || "
+            "coalesce(embedding::text, '') FROM embeddings"
+        )
+    ).all():
         chunks.append(row[0])
     for path in tmp_path.joinpath("redacted-diffs").glob("*.diff"):
         chunks.append(path.read_text(encoding="utf-8"))

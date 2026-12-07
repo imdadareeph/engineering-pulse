@@ -1,0 +1,6 @@
+repository: qa-org
+groups:
+  engineering:
+    members: [qa-dev, qa-security]
+  security:
+    members: [qa-security]

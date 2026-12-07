@@ -37,6 +37,21 @@ The platform foundation and Change Radar run locally.
 - `deploy/` — compose overrides, launchd or systemd units, and the gitleaks pre-commit hook. Root `SECURITY.md` is not in this milestone so that hook and policy doc can land together. Security behavior is described in `docs/architecture.md`.
 - `.gitignore` and the gitleaks CI step are already here.
 
+## QA — answer-key suite
+
+`tests/integration/test_answer_key.py` is the ground-truth suite for the fixture org under `tests/fixtures/qa_org/`. It does not change engine code or the demo fixtures.
+
+- `build_fixture_org.py` (and `build_fixture_org.sh`, which calls it) writes svc-orders, svc-payments, svc-notify, and svc-legacy with the commit dates in the script. The canary is `EPCANARY-` plus the hex in `canary_token.txt`.
+- Mock Jira and Confluence payloads use the Cloud field shape the ingest normalizers read. Group `security` still gates SEC-7 and PAGE-2. ENG-7777 is included as the demo's restricted issue so the security regressions can name both keys.
+- `sources.yaml` and `git-access.yaml` mirror the demo source config and access manifest for this org only.
+- The suite ingests through `ingest_git_repository`, `ingest_jira_issues`, `ingest_confluence_pages`, `correlate_jira`, and `record_dependency_inconsistencies`, then runs Change Radar for the 30 days ending 2026-12-01.
+- Milestone 1 must-find items pass. Re-ingest does not add events, evidence, or findings. A second radar adds `finding_observations` and the duplicate-finding rate is 0.
+- The canary is absent from database text, the `embeddings` table, redacted diffs, reports, and the audit log. Restricted SEC-7 / ENG-7777 / PAGE-2 content is hidden from `qa-dev`, including graph edges and the cached security report, and visible to `qa-security`. The injection string is not echoed.
+- Later-milestone rows are `xfail(strict=True)` with reason `Delivery/Knowledge module not built yet`.
+- Security-review gaps are `xfail(strict=True)` with reason `security fix pending (Sentinel item N)`: Compose ports are not bound to loopback (item 1), the API trusts `X-Pulse-Principal` with no session token (item 3), and narratives keep restricted keys while citations use `ILIKE` (item 8). Item 9 is the embeddings scan inside the canary tests and passes while that table is empty.
+
+Run it with `make up && make test`, or `python -m pytest tests/integration/test_answer_key.py`. How the items map onto tests is in `tests/TEST_PLAN.md`.
+
 ## Milestone 2 — Architecture Intelligence
 
 Add one analyzer, `analyzers/architecture/`, on the same events, evidence, findings, and graph.
