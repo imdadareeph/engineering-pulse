@@ -13,7 +13,7 @@ Fixture facts (``tests/fixtures/qa_org/build_fixture_org.py``, fixed commit date
 * ``com.acme:billing-client``: svc-orders 1.2.0 (pom.xml), svc-notify 1.2.0 (pom.xml),
   svc-payments 1.1.0 (build.gradle, Gradle), svc-vault 1.0.0 (pom.xml, group ``security`` only).
 * svc-payments ``application-{dev,staging,prod}.yml``: prod ``payments.timeout-ms`` changed with
-  no Jira key; prod ``payments.retry.max-attempts`` changed with ENG-103; prod lost
+  no Jira key; prod ``payments.retry.max-attempts`` changed with ENG-202; prod lost
   ``payments.audit.topic``; staging alone gained ``payments.cache.ttl-seconds``.
   ``payments.gateway.endpoint`` and ``payments.gateway.client-secret`` differ per environment by design.
 * svc-vault ``application-prod.yml`` lost ``vault.audit.topic`` (restricted repo).
@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 from tests.fixtures.qa_org.build_fixture_org import read_canary
 from tests.integration.test_answer_key import (
     QA_DIR,
+    WINDOW_END,
     _assert_canary_absent,
     _count,
     _radar,
@@ -67,7 +68,9 @@ CONFIG_TYPES = {TYPES["config_key_missing"], TYPES["config_drift_unticketed"]}
 COORD = "com.acme:billing-client"
 M2_SOURCES = QA_DIR / "sources_m2.yaml"
 VAULT = "svc-vault"
-XFAIL_DEP = pytest.mark.xfail(strict=True, reason="Milestone 2: Gradle dependency parsing and cross-repo drift not built yet")
+XFAIL_DEP = pytest.mark.xfail(
+    strict=True, reason="Milestone 2: Gradle dependency parsing and cross-repo drift not built yet"
+)
 XFAIL_UPGRADE = pytest.mark.xfail(strict=True, reason="Milestone 2: DEPENDENCY_UPGRADE_MISSED not built yet")
 XFAIL_CFG = pytest.mark.xfail(strict=True, reason="Milestone 2: environment config drift not built yet")
 XFAIL_ACL = pytest.mark.xfail(
@@ -119,9 +122,7 @@ def _visible_findings(session: Session, external_id: str) -> list[dict[str, Any]
     principal = principal_by_external_id(session, external_id)
     assert principal is not None
     clause = acl_exists_sql("f.acl_resource_type", "f.acl_resource_id")
-    rows = session.execute(
-        text(f"SELECT f.id FROM findings f WHERE {clause}"), {"principal_id": principal.id}
-    ).all()
+    rows = session.execute(text(f"SELECT f.id FROM findings f WHERE {clause}"), {"principal_id": principal.id}).all()
     return _finding_dicts(session, [row[0] for row in rows])
 
 
@@ -145,6 +146,8 @@ def _finding_dicts(session: Session, ids: list[Any]) -> list[dict[str, Any]]:
             {
                 "type": finding.finding_type,
                 "repo": finding.acl_resource_id,
+                "title": finding.title,
+                "description": finding.description,
                 "meta": meta,
                 "evidence": [tuple(str(part) for part in row) for row in evidence],
                 "blob": "\n".join(
@@ -162,6 +165,39 @@ def _finding_dicts(session: Session, ids: list[Any]) -> list[dict[str, Any]]:
 
 def _of_type(findings: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
     return [item for item in findings if item["type"] == TYPES[key]]
+
+
+def _for_library(findings: list[dict[str, Any]], key: str, coordinate: str = COORD) -> list[dict[str, Any]]:
+    """Findings of ``key`` for one library. Do not search evidence text: a shared-lib
+    pom diff also mentions billing-client, which would mix the two."""
+    matched = []
+    for item in _of_type(findings, key):
+        listed = str(item["meta"].get("coordinate") or "")
+        if listed == coordinate or (not listed and coordinate in item["title"]):
+            matched.append(item)
+    return matched
+
+
+_KNOWN_REPOS = ("svc-orders", "svc-payments", "svc-notify", "svc-legacy", VAULT)
+
+
+def _repos_named(item: dict[str, Any]) -> set[str]:
+    """Repos named in the finding's identity fields and evidence."""
+    parts = [
+        item["repo"],
+        item["title"],
+        item["description"],
+        json.dumps(item["meta"], default=str),
+        *(" ".join(row) for row in item["evidence"]),
+    ]
+    text = "\n".join(parts)
+    return {name for name in _KNOWN_REPOS if name in text}
+
+
+def _billing_client_version_in(text: str, version: str) -> bool:
+    """True when ``text`` presents billing-client at ``version`` (Maven or Gradle form)."""
+    pattern = rf"billing-client(?:\s*</artifactId>\s*<version\s*>|:|=)\s*{re.escape(version)}"
+    return re.search(pattern, text, re.IGNORECASE) is not None
 
 
 def _declares(blob: str, repo: str, version: str) -> bool:
@@ -192,7 +228,7 @@ def test_version_inconsistent_across_maven_and_gradle_repos(m2: dict[str, Any]) 
     """
     session: Session = m2["session"]
     visible = _visible_findings(session, "qa-security")
-    rows = [item for item in _of_type(visible, "dependency_drift") if COORD in item["blob"]]
+    rows = _for_library(visible, "dependency_drift")
     assert rows, f"no {TYPES['dependency_drift']} finding for {COORD}"
     blob = "\n".join(item["blob"] for item in rows)
     assert _declares(blob, "svc-orders", "1.2.0")
@@ -230,11 +266,14 @@ def test_gradle_dependency_is_parsed_with_evidence(m2: dict[str, Any]) -> None:
             EngineeringEvent.resource_id.like(f"%:{COORD}"),
         )
     ).all()
-    seen = {(e.acl_resource_id, (e.attributes or {}).get("previous_version"), (e.attributes or {}).get("new_version")) for e in bumps}
+    seen = {
+        (e.acl_resource_id, (e.attributes or {}).get("previous_version"), (e.attributes or {}).get("new_version"))
+        for e in bumps
+    }
     assert ("svc-orders", "1.1.0", "1.2.0") in seen
     assert ("svc-notify", "1.1.0", "1.2.0") in seen
     # The drift finding must be backed by evidence from the Gradle declaration.
-    rows = [item for item in _of_type(_visible_findings(session, "qa-security"), "dependency_drift") if COORD in item["blob"]]
+    rows = _for_library(_visible_findings(session, "qa-security"), "dependency_drift")
     assert rows and any("build.gradle" in item["blob"] for item in rows)
 
 
@@ -243,7 +282,7 @@ def test_upgrade_missed_for_repo_left_behind_by_ticket(m2: dict[str, Any]) -> No
     """ENG-201 upgraded billing-client to 1.2.0 in svc-orders and svc-notify; svc-payments was not."""
     session: Session = m2["session"]
     visible = _visible_findings(session, "qa-dev")
-    rows = [item for item in _of_type(visible, "upgrade_missed") if COORD in item["blob"]]
+    rows = _for_library(visible, "upgrade_missed")
     assert rows, f"no {TYPES['upgrade_missed']} finding for {COORD}"
     behind = [item for item in rows if item["repo"] == "svc-payments"]
     assert behind, "the finding must be attached to the repository left behind (svc-payments)"
@@ -269,7 +308,7 @@ def test_upgrade_missed_for_repo_left_behind_by_ticket(m2: dict[str, Any]) -> No
     # Repos that were upgraded, and the restricted repo that ENG-201 never touched, are not "missed".
     assert not [other for other in rows if other["repo"] in {"svc-orders", "svc-notify", VAULT}]
     # Library without a linking ticket is not reported as a missed upgrade.
-    assert not [other for other in _of_type(visible, "upgrade_missed") if "shared-lib" in other["blob"] and "ENG-" not in other["blob"]]
+    assert not [other for other in _for_library(visible, "upgrade_missed", "com.acme:shared-lib")]
 
 
 @XFAIL_ACL
@@ -279,14 +318,89 @@ def test_restricted_repo_name_not_leaked_into_dependency_findings(m2: dict[str, 
     session: Session = m2["session"]
     dev = _visible_findings(session, "qa-dev")
     security = _visible_findings(session, "qa-security")
-    dev_rows = [i for i in _of_type(dev, "dependency_drift") if COORD in i["blob"]]
+    dev_rows = _for_library(dev, "dependency_drift")
     assert dev_rows, "precondition: qa-dev sees the billing-client version finding"
+    # Any finding qa-dev can read, of any type, must not name the restricted repo.
     dev_blob = "\n".join(item["blob"] for item in dev)
     assert VAULT not in dev_blob
     assert not [item for item in dev if item["repo"] == VAULT]
     assert VAULT not in json.dumps(m2["dev_report"], default=str)
-    security_rows = [i for i in _of_type(security, "dependency_drift") if COORD in i["blob"]]
+
+    expected_repos = {"svc-orders", "svc-payments", "svc-notify"}
+    named = set().union(*(_repos_named(item) for item in dev_rows))
+    assert (
+        named == expected_repos
+    ), f"qa-dev billing-client repos should be {sorted(expected_repos)}, got {sorted(named)}"
+    assert len(named) == 3
+
+    # Title, description and metadata only carry library versions, so 1.0.0 must not
+    # appear there at all. Evidence of the allowed poms also contains the service
+    # artifact <version>1.0.0</version>; that is not a leak. Evidence must still not
+    # name svc-vault or a billing-client 1.0.0 declaration.
+    for item in dev_rows:
+        narrative = "\n".join((item["title"], item["description"], json.dumps(item["meta"], default=str)))
+        assert "1.0.0" not in narrative, f"hidden version 1.0.0 leaked into title/description/metadata: {narrative}"
+        evidence_text = "\n".join(" ".join(row) for row in item["evidence"])
+        assert VAULT not in evidence_text
+        assert not _billing_client_version_in(evidence_text, "1.0.0"), "evidence cites billing-client 1.0.0"
+
+    security_rows = _for_library(security, "dependency_drift")
     assert _declares("\n".join(i["blob"] for i in security_rows), VAULT, "1.0.0")
+
+
+def test_api_qa_dev_responses_omit_restricted_repo_and_hidden_version(m2: dict[str, Any], token_dir: Path) -> None:
+    """qa-dev's bearer token must not reveal svc-vault or billing-client 1.0.0 via the API.
+
+    Hits GET /api/v1/findings, POST /api/v1/reports/generate (Change Radar), GET /api/v1/reports,
+    and GET /api/v1/reports/{id} (the narrative). Imports stay inside the test so collection
+    cannot crash if FastAPI is missing.
+    """
+    try:
+        from fastapi.testclient import TestClient
+
+        from engineering_pulse.api.app import app
+        from engineering_pulse.security.session_token import issue_session_token
+    except Exception as exc:  # pragma: no cover - collection must still succeed
+        pytest.fail(f"API test helpers failed to import: {exc}")
+
+    token = issue_session_token("qa-dev")
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {token}"}
+    start = "2026-11-01T00:00:00+00:00"
+    end = WINDOW_END.isoformat()
+
+    findings = client.get("/api/v1/findings", headers=headers)
+    generated = client.post(
+        "/api/v1/reports/generate",
+        headers=headers,
+        json={"report_type": "change_radar", "start": start, "end": end},
+    )
+    listing = client.get("/api/v1/reports", headers=headers, params={"report_type": "change_radar"})
+    responses = [findings, generated, listing]
+    report_ids: list[str] = []
+    if m2["dev_report"].get("report_id"):
+        report_ids.append(str(m2["dev_report"]["report_id"]))
+    if generated.status_code == 200:
+        generated_id = (generated.json() or {}).get("report_id")
+        if generated_id:
+            report_ids.append(str(generated_id))
+    if listing.status_code == 200:
+        for item in (listing.json() or {}).get("reports") or []:
+            if item.get("id"):
+                report_ids.append(str(item["id"]))
+    for report_id in dict.fromkeys(report_ids):
+        responses.append(client.get(f"/api/v1/reports/{report_id}", headers=headers))
+
+    bodies: list[str] = []
+    for response in responses:
+        assert (
+            response.status_code == 200
+        ), f"{response.request.url.path} returned {response.status_code}: {response.text}"
+        bodies.append(response.text)
+        assert VAULT not in response.text, f"{response.request.url.path} leaked {VAULT}"
+        assert not _billing_client_version_in(
+            response.text, "1.0.0"
+        ), f"{response.request.url.path} leaked billing-client 1.0.0"
 
 
 # --------------------------------------------------------------------------- environment config drift
@@ -336,11 +450,11 @@ def test_unticketed_config_drift_between_environments(m2: dict[str, Any]) -> Non
     )
     assert commit is not None
     sha = commit.resource_id
-    assert sha in item["blob"] or any(sha in " ".join(ev) for ev in item["evidence"]), (
-        "finding must cite the commit that introduced the drift"
-    )
+    assert sha in item["blob"] or any(
+        sha in " ".join(ev) for ev in item["evidence"]
+    ), "finding must cite the commit that introduced the drift"
     assert item["evidence"]
-    # Control: the retry change carries ENG-103, so it is not "unticketed".
+    # Control: the retry change carries ENG-202, so it is not "unticketed".
     assert not [
         other
         for other in rows
