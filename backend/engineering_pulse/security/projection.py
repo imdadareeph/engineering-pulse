@@ -18,7 +18,7 @@ from engineering_pulse.finding_types import FindingType
 from engineering_pulse.ingestion.dependencies import project_inconsistency
 from engineering_pulse.security.acl import acl_exists_sql, visible_resource_keys
 
-_PAIR = re.compile(r"([A-Za-z][\w.-]*)=([0-9][\w.+-]*)")
+_PAIR = re.compile(r"([A-Za-z][\w.-]*)=([0-9][\w+-]*(?:\.[\w+-]+)*)")
 _REPO_LIST_KEYS = (
     "repositories",
     "upgrade_repositories",
@@ -204,13 +204,18 @@ def project_report_content(
             findings_out.append(view)
     hidden = {name for name in hidden if name not in repository_names(visible)}
     projected["findings"] = findings_out
-    if findings_out and all("finding_type" in item for item in findings_out):
+    if "finding_counts" in content or content.get("report_type") == "drift":
         counts: dict[str, int] = {}
         for item in findings_out:
             kind = str(item.get("finding_type") or "")
-            counts[kind] = counts.get(kind, 0) + 1
-        if "finding_counts" in content:
-            projected["finding_counts"] = counts
+            if kind:
+                counts[kind] = counts.get(kind, 0) + 1
+        projected["finding_counts"] = counts
+        window = content.get("window")
+        label = "the window"
+        if isinstance(window, dict) and window.get("label"):
+            label = str(window["label"])
+        projected["summary"] = _count_summary(counts, label)
     if "evidence_references" in content:
         projected["evidence_references"] = [
             uri
@@ -231,10 +236,19 @@ def project_report_content(
             or not change.get("repository")
             or f"repository:{change.get('repository')}" in visible
         ]
-    summary = content.get("summary")
-    if isinstance(summary, str) and hidden:
-        projected["summary"] = _strip_hidden(summary, hidden)
+    if "finding_counts" not in projected:
+        summary = content.get("summary")
+        if isinstance(summary, str) and hidden:
+            projected["summary"] = _strip_hidden(summary, hidden)
     return projected
+
+
+def _count_summary(counts: dict[str, int], label: str) -> str:
+    """Drift summary built from the findings that remain after projection."""
+    if not counts:
+        return f"No drift findings are visible in {label}."
+    parts = [f"{counts[kind]} {kind}" for kind in sorted(counts)]
+    return f"Drift in {label}: " + ", ".join(parts) + "."
 
 
 def _as_dict(value: object) -> dict[str, Any]:

@@ -17,6 +17,17 @@ def test_hidden_repo_is_removed_and_counted_as_three() -> None:
     assert "svc-orders=1.2.0" in projected
 
 
+def test_version_at_the_end_of_a_sentence_does_not_include_the_period() -> None:
+    description = (
+        "com.acme:shared-lib is not on one version. "
+        "Observed declarations: svc-orders=3.0.0, svc-payments=2.4.0."
+    )
+    projected = project_inconsistency(description, {"svc-orders", "svc-payments"})
+    assert projected is not None
+    assert "svc-payments=2.4.0. This" in projected
+    assert "2.4.0.." not in projected
+
+
 def test_restricted_only_difference_is_omitted() -> None:
     description = (
         "com.acme:billing-client is not on one version. "
