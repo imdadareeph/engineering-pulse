@@ -42,7 +42,7 @@ cd dashboard && npm install && npm run dev
 - `backend/engineering_pulse/` — FastAPI modular monolith, connectors, Change Radar, security controls
 - `skill/engineering-pulse/SKILL.md` — `/engineering-pulse` agent skill
 - `tests/fixtures/` — recorded payloads and the demo organization. Extend this tree for new fixtures.
-- `deploy/` — reserved for deployment units and the gitleaks pre-commit installer
+- `deploy/` — local deployment guide (loopback binds, keychain secrets, egress, backups). Threat model and reporting: `SECURITY.md`
 - `docs/` — architecture, data model, and security notes in `docs/architecture.md`
 
 ## Tests
@@ -51,4 +51,4 @@ cd dashboard && npm install && npm run dev
 make test
 ```
 
-GitHub Actions runs Ruff, mypy, pytest against Postgres with pgvector, and gitleaks. Fixture canaries are allowlisted in `.gitleaks.toml` because they exist only to prove redaction.
+GitHub Actions runs Ruff, mypy, pytest against Postgres with pgvector, and gitleaks on the full history (installer pinned by SHA-256). Fixture canaries are allowlisted in `.gitleaks.toml` only under `tests/fixtures/` because they exist only to prove redaction. Contributors can enable the pinned pre-commit hook with `pre-commit install`.
