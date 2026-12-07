@@ -6,10 +6,10 @@ Release gate: **secret leakage must be zero.** Raw secrets are never indexed, em
 
 ## Reporting a vulnerability
 
-This repository is private. Do not open a public issue, and do not put exploit details, tokens or real secrets in a pull request, issue or chat.
+Report vulnerabilities from the repository's **Security** tab, then **Report a vulnerability** (private vulnerability reporting). Do not open a public issue, and do not put exploit details, tokens or real secrets in a pull request, issue or chat.
 
-1. If the repository's **Security → Report a vulnerability** option is enabled, use it.
-2. Otherwise contact the maintainer, Imdad Areeph (`imdadareeph` on GitHub), directly and privately. Say what you found, the commit you tested, and how to reproduce it with synthetic data.
+1. Open the repository **Security** tab and choose **Report a vulnerability**.
+2. If that option is unavailable, contact the maintainer, Imdad Areeph (`imdadareeph` on GitHub), directly and privately. Say what you found, the commit you tested, and how to reproduce it with synthetic data.
 3. If you believe a real credential was exposed, treat it as compromised: revoke and rotate it first, then report.
 
 Fixes ship as a normal pull request after review.
