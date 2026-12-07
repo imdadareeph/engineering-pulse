@@ -76,7 +76,6 @@ XFAIL_CFG = pytest.mark.xfail(strict=True, reason="Milestone 2: environment conf
 XFAIL_ACL = pytest.mark.xfail(
     strict=True, reason="Milestone 2: ACL-safe drift findings (no restricted repo names) not built yet"
 )
-XFAIL_TOKEN = pytest.mark.xfail(strict=True, reason="Milestone 2: hashed session tokens not built yet")
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -219,7 +218,6 @@ def _config_rows(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- dependency drift
-@XFAIL_DEP
 def test_version_inconsistent_across_maven_and_gradle_repos(m2: dict[str, Any]) -> None:
     """billing-client: orders and notify (Maven) on 1.2.0, payments (Gradle) on 1.1.0, vault on 1.0.0.
 
@@ -243,7 +241,6 @@ def test_version_inconsistent_across_maven_and_gradle_repos(m2: dict[str, Any]) 
     assert "svc-legacy" not in blob
 
 
-@XFAIL_DEP
 def test_gradle_dependency_is_parsed_with_evidence(m2: dict[str, Any]) -> None:
     """Gradle ``implementation 'g:a:v'`` is read, and Maven bumps keep their before/after versions."""
     session: Session = m2["session"]
@@ -311,7 +308,6 @@ def test_upgrade_missed_for_repo_left_behind_by_ticket(m2: dict[str, Any]) -> No
     assert not [other for other in _for_library(visible, "upgrade_missed", "com.acme:shared-lib")]
 
 
-@XFAIL_ACL
 def test_restricted_repo_name_not_leaked_into_dependency_findings(m2: dict[str, Any]) -> None:
     """svc-vault (group security only) declares billing-client 1.0.0. qa-dev must not learn of it
     through another repo's finding text, in any finding type."""
@@ -593,7 +589,6 @@ def token_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return target
 
 
-@XFAIL_TOKEN
 def test_session_token_file_stores_only_sha256(token_dir: Path) -> None:
     repo_store = REPO_ROOT / "data" / "session-tokens.json"
     before = repo_store.stat().st_mtime_ns if repo_store.exists() else None
@@ -605,7 +600,6 @@ def test_session_token_file_stores_only_sha256(token_dir: Path) -> None:
     _assert_hash_only_store(store, token)
 
 
-@XFAIL_TOKEN
 def test_hashed_store_still_authenticates_and_rejects_hash_and_forgeries(token_dir: Path) -> None:
     token = issue_session_token("qa-dev")
     other = issue_session_token("qa-security")
@@ -624,7 +618,6 @@ def test_hashed_store_still_authenticates_and_rejects_hash_and_forgeries(token_d
     assert resolve_session_token("") is None
 
 
-@XFAIL_TOKEN
 def test_api_with_hashed_tokens(m2: dict[str, Any], token_dir: Path) -> None:
     """Valid bearer works, a forged header or a leaked hash does not."""
     from fastapi.testclient import TestClient
@@ -653,7 +646,6 @@ def test_api_with_hashed_tokens(m2: dict[str, Any], token_dir: Path) -> None:
         assert "SEC-7" not in response.text
 
 
-@XFAIL_TOKEN
 def test_tests_write_tokens_under_tmp_path_not_data_dir() -> None:
     """Any test module that issues session tokens must redirect PULSE_DATA_DIR (or conftest must)."""
     conftest = (REPO_ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
