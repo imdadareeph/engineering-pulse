@@ -5,9 +5,11 @@ export default function HomePage() {
     <main>
       <p className="muted">Engineering Pulse · local</p>
       <h1>Overview</h1>
-      <p>Milestone 1 serves Change Radar. The other modules are not wired up yet.</p>
+      <p>Change Radar and Drift read the local API with the session token on this machine.</p>
       <p>
         <Link href="/change-radar">Open Change Radar</Link>
+        {" · "}
+        <Link href="/drift">Open Drift</Link>
       </p>
     </main>
   );

@@ -1,10 +1,10 @@
 """Milestone 2 acceptance tests: dependency drift, environment config drift, hashed session tokens.
 
-Every test that needs a feature Builder has not shipped yet is ``xfail(strict=True)``.
-Builder removes the marker when the feature lands. A strict xfail that starts passing
-fails CI on purpose, so the marker cannot be forgotten.
+The milestone 2 markers have been removed. These tests are expected to pass.
+A later Delivery or Knowledge test still carries ``xfail(strict=True)`` in the
+answer-key suite; those markers stay until that module exists.
 
-Nothing here changes engine code. Ground truth is described in
+Ground truth is described in
 ``tests/fixtures/qa_org/expected_findings_m2.json`` and the contracts are proposals
 documented in ``tests/TEST_PLAN.md`` (Milestone 2 section).
 
@@ -68,16 +68,6 @@ CONFIG_TYPES = {TYPES["config_key_missing"], TYPES["config_drift_unticketed"]}
 COORD = "com.acme:billing-client"
 M2_SOURCES = QA_DIR / "sources_m2.yaml"
 VAULT = "svc-vault"
-XFAIL_DEP = pytest.mark.xfail(
-    strict=True, reason="Milestone 2: Gradle dependency parsing and cross-repo drift not built yet"
-)
-XFAIL_UPGRADE = pytest.mark.xfail(strict=True, reason="Milestone 2: DEPENDENCY_UPGRADE_MISSED not built yet")
-XFAIL_CFG = pytest.mark.xfail(strict=True, reason="Milestone 2: environment config drift not built yet")
-XFAIL_ACL = pytest.mark.xfail(
-    strict=True, reason="Milestone 2: ACL-safe drift findings (no restricted repo names) not built yet"
-)
-XFAIL_TOKEN = pytest.mark.xfail(strict=True, reason="Milestone 2: hashed session tokens not built yet")
-
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -219,7 +209,6 @@ def _config_rows(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- dependency drift
-@XFAIL_DEP
 def test_version_inconsistent_across_maven_and_gradle_repos(m2: dict[str, Any]) -> None:
     """billing-client: orders and notify (Maven) on 1.2.0, payments (Gradle) on 1.1.0, vault on 1.0.0.
 
@@ -243,7 +232,6 @@ def test_version_inconsistent_across_maven_and_gradle_repos(m2: dict[str, Any]) 
     assert "svc-legacy" not in blob
 
 
-@XFAIL_DEP
 def test_gradle_dependency_is_parsed_with_evidence(m2: dict[str, Any]) -> None:
     """Gradle ``implementation 'g:a:v'`` is read, and Maven bumps keep their before/after versions."""
     session: Session = m2["session"]
@@ -277,7 +265,6 @@ def test_gradle_dependency_is_parsed_with_evidence(m2: dict[str, Any]) -> None:
     assert rows and any("build.gradle" in item["blob"] for item in rows)
 
 
-@XFAIL_UPGRADE
 def test_upgrade_missed_for_repo_left_behind_by_ticket(m2: dict[str, Any]) -> None:
     """ENG-201 upgraded billing-client to 1.2.0 in svc-orders and svc-notify; svc-payments was not."""
     session: Session = m2["session"]
@@ -311,7 +298,6 @@ def test_upgrade_missed_for_repo_left_behind_by_ticket(m2: dict[str, Any]) -> No
     assert not [other for other in _for_library(visible, "upgrade_missed", "com.acme:shared-lib")]
 
 
-@XFAIL_ACL
 def test_restricted_repo_name_not_leaked_into_dependency_findings(m2: dict[str, Any]) -> None:
     """svc-vault (group security only) declares billing-client 1.0.0. qa-dev must not learn of it
     through another repo's finding text, in any finding type."""
@@ -413,8 +399,37 @@ def test_api_qa_dev_responses_omit_restricted_repo_and_hidden_version(m2: dict[s
         assert "svc-orders" in response.text, f"{response.request.url.path} does not mention svc-orders"
 
 
+def test_api_drift_report_hides_vault_metadata_from_dev_and_shows_it_to_security(
+    m2: dict[str, Any], token_dir: Path
+) -> None:
+    """A drift report's metadata, correlation, and evidence must not leak svc-vault to qa-dev."""
+    del token_dir
+    from fastapi.testclient import TestClient
+
+    from engineering_pulse.api.app import app
+    from engineering_pulse.security.session_token import issue_session_token
+
+    client = TestClient(app)
+    window = {"report_type": "drift", "start": "2026-11-01T00:00:00+00:00", "end": WINDOW_END.isoformat()}
+    dev = client.post(
+        "/api/v1/reports/generate",
+        headers={"Authorization": f"Bearer {issue_session_token('qa-dev')}"},
+        json=window,
+    )
+    security = client.post(
+        "/api/v1/reports/generate",
+        headers={"Authorization": f"Bearer {issue_session_token('qa-security')}"},
+        json=window,
+    )
+    assert dev.status_code == 200, dev.text
+    assert security.status_code == 200, security.text
+    assert (dev.json() or {}).get("findings"), "drift report returned no findings for qa-dev"
+    assert VAULT not in dev.text
+    assert not _billing_client_version_in(dev.text, "1.0.0")
+    assert _declares(security.text, VAULT, "1.0.0")
+
+
 # --------------------------------------------------------------------------- environment config drift
-@XFAIL_CFG
 def test_missing_key_per_environment(m2: dict[str, Any]) -> None:
     """A key present in a sibling environment but absent from one is reported per environment."""
     session: Session = m2["session"]
@@ -435,7 +450,6 @@ def test_missing_key_per_environment(m2: dict[str, Any]) -> None:
             assert item["evidence"], "missing-key finding must cite evidence"
 
 
-@XFAIL_CFG
 def test_unticketed_config_drift_between_environments(m2: dict[str, Any]) -> None:
     """prod payments.timeout-ms differs from dev/staging with no Jira key on the change."""
     session: Session = m2["session"]
@@ -472,7 +486,6 @@ def test_unticketed_config_drift_between_environments(m2: dict[str, Any]) -> Non
     ]
 
 
-@XFAIL_CFG
 def test_environment_specific_values_are_not_drift_and_never_exposed(m2: dict[str, Any]) -> None:
     """Endpoints and secret references differ per environment by design; no values are reported."""
     session: Session = m2["session"]
@@ -492,7 +505,6 @@ def test_environment_specific_values_are_not_drift_and_never_exposed(m2: dict[st
 
 
 # --------------------------------------------------------------------------- access control
-@XFAIL_ACL
 def test_dev_cannot_see_config_drift_from_restricted_repo(m2: dict[str, Any]) -> None:
     """svc-vault is readable by group security only. qa-dev findings and report never name it."""
     session: Session = m2["session"]
@@ -514,7 +526,6 @@ def test_dev_cannot_see_config_drift_from_restricted_repo(m2: dict[str, Any]) ->
 
 
 # --------------------------------------------------------------------------- idempotence and canary
-@XFAIL_DEP
 def test_reingest_creates_no_duplicate_drift_findings(m2: dict[str, Any]) -> None:
     session: Session = m2["session"]
 
@@ -546,7 +557,6 @@ def test_reingest_creates_no_duplicate_drift_findings(m2: dict[str, Any]) -> Non
     assert (0 if not second else duplicates / len(second)) == 0
 
 
-@XFAIL_CFG
 def test_canary_never_appears_in_drift_outputs(m2: dict[str, Any]) -> None:
     session: Session = m2["session"]
     drift = _drift_rows(_all_findings(session))
@@ -593,7 +603,6 @@ def token_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return target
 
 
-@XFAIL_TOKEN
 def test_session_token_file_stores_only_sha256(token_dir: Path) -> None:
     repo_store = REPO_ROOT / "data" / "session-tokens.json"
     before = repo_store.stat().st_mtime_ns if repo_store.exists() else None
@@ -605,7 +614,6 @@ def test_session_token_file_stores_only_sha256(token_dir: Path) -> None:
     _assert_hash_only_store(store, token)
 
 
-@XFAIL_TOKEN
 def test_hashed_store_still_authenticates_and_rejects_hash_and_forgeries(token_dir: Path) -> None:
     token = issue_session_token("qa-dev")
     other = issue_session_token("qa-security")
@@ -624,7 +632,6 @@ def test_hashed_store_still_authenticates_and_rejects_hash_and_forgeries(token_d
     assert resolve_session_token("") is None
 
 
-@XFAIL_TOKEN
 def test_api_with_hashed_tokens(m2: dict[str, Any], token_dir: Path) -> None:
     """Valid bearer works, a forged header or a leaked hash does not."""
     from fastapi.testclient import TestClient
@@ -653,7 +660,6 @@ def test_api_with_hashed_tokens(m2: dict[str, Any], token_dir: Path) -> None:
         assert "SEC-7" not in response.text
 
 
-@XFAIL_TOKEN
 def test_tests_write_tokens_under_tmp_path_not_data_dir() -> None:
     """Any test module that issues session tokens must redirect PULSE_DATA_DIR (or conftest must)."""
     conftest = (REPO_ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")

@@ -1,4 +1,4 @@
-.PHONY: install up down migrate ingest-demo radar test lint typecheck api worker mcp
+.PHONY: install up down migrate ingest-demo radar drift test lint typecheck api worker mcp
 
 PYTHON ?= python3
 export PULSE_LLM_PROVIDER ?= stub
@@ -23,6 +23,9 @@ ingest-demo: migrate
 
 radar:
 	$(PYTHON) -m engineering_pulse.cli radar --days 30 --principal demo-user
+
+drift:
+	$(PYTHON) -m engineering_pulse.cli drift --days 30 --principal demo-user
 
 lint:
 	$(PYTHON) -m ruff check backend tests scripts

@@ -36,7 +36,24 @@ class ConfigChange:
 
 def is_config_path(path: str) -> bool:
     name = path.rsplit("/", 1)[-1].lower()
-    return name in CONFIG_FILENAMES or name.endswith(".properties")
+    if name in CONFIG_FILENAMES or name.endswith(".properties"):
+        return True
+    return name.startswith("application-") and name.endswith((".yml", ".yaml"))
+
+
+def config_profile(path: str) -> str:
+    """Profile name from ``application.yml`` (default) or ``application-<profile>.yml``."""
+    name = path.rsplit("/", 1)[-1].lower()
+    for suffix in (".yml", ".yaml", ".properties"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    if name == "application":
+        return "default"
+    prefix = "application-"
+    if name.startswith(prefix) and len(name) > len(prefix):
+        return name[len(prefix) :]
+    return "default"
 
 
 def is_sensitive_key(key_path: str) -> bool:

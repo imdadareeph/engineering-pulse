@@ -218,8 +218,14 @@ def link_repository_pages(session: Session, organization_id: UUID, repo_name: st
 
 def git_access_grants(manifest: dict[str, Any], repo_name: str | None = None) -> list[dict[str, Any]]:
     repo = repo_name or str(manifest["repository"])
+    overrides = manifest.get("repository_groups") or {}
+    allowed: set[str] | None = None
+    if repo_name and repo in overrides:
+        allowed = {str(item) for item in overrides[repo]}
     grants = []
     for group, spec in (manifest.get("groups") or {}).items():
+        if allowed is not None and group not in allowed:
+            continue
         grants.append(
             {
                 "resource_type": "repository",

@@ -11,9 +11,10 @@ python3 -m pip install -e ".[dev]"
 make up          # Postgres + pgvector
 make ingest-demo
 make radar
+make drift
 ```
 
-`make radar` prints a Change Radar briefing for the last 30 days and writes `data/reports/latest.json`.
+`make radar` prints a Change Radar briefing for the last 30 days and writes `data/reports/latest.json`. `make drift` prints dependency and config drift for that window and writes `data/reports/drift.json`.
 
 Source tokens are not configuration. Store each one in the OS keychain under the service name `engineering-pulse`:
 
@@ -24,7 +25,7 @@ keyring set engineering-pulse confluence-arch-token
 
 On a machine without a keyring daemon, `PULSE_KEYRING=memory` keeps secrets in the process only. Do not put tokens in `.env` or YAML.
 
-The API listens on `127.0.0.1:8080` and requires `Authorization: Bearer` with a local session token. The token is stored in the OS keychain and a mode-0600 file, and the server maps it to a principal. `X-Pulse-Principal` is not a credential. Postgres in Compose binds to `127.0.0.1` and refuses to start without `PULSE_DB_PASSWORD` (`make up` loads it from keychain item `db-password`). The stdio MCP adapter reads `PULSE_SESSION_TOKEN` and does not open a port.
+The API listens on `127.0.0.1:8080` and requires `Authorization: Bearer` with a local session token. The raw token is stored in the OS keychain. The mode-0600 file stores only the SHA-256 of the token and the server looks the principal up by that hash. `X-Pulse-Principal` is not a credential. Postgres in Compose binds to `127.0.0.1` and refuses to start without `PULSE_DB_PASSWORD` (`make up` loads it from keychain item `db-password`). The stdio MCP adapter reads `PULSE_SESSION_TOKEN` and does not open a port.
 
 ```bash
 make api
