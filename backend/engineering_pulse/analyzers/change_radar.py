@@ -19,7 +19,6 @@ from engineering_pulse.scoring import CONFIDENCE_DIRECT, score_change
 from engineering_pulse.security.acl import acl_exists_sql, visible_resource_keys
 from engineering_pulse.security.audit import write_audit
 from engineering_pulse.security.citations import (
-    citation_is_hidden,
     extract_citation_ids,
     narrative_contains_hidden_id,
     narrative_is_usable,
