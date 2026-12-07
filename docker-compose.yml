@@ -1,14 +1,16 @@
 # Postgres only. Ollama runs natively on the host so macOS can use the Metal GPU.
 # Start the optional dashboard with: docker compose --profile dashboard up --build
+# PULSE_DB_PASSWORD is required and must come from the environment or the keychain
+# (`make up` reads keychain item db-password). There is no default password.
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       POSTGRES_USER: pulse
-      POSTGRES_PASSWORD: pulse
+      POSTGRES_PASSWORD: ${PULSE_DB_PASSWORD:?PULSE_DB_PASSWORD is required}
       POSTGRES_DB: engineering_pulse
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,10 +24,10 @@ services:
     build:
       context: ./dashboard
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       NEXT_PUBLIC_PULSE_API: http://127.0.0.1:8080
-      PULSE_PRINCIPAL: demo-user
+      PULSE_SESSION_TOKEN: ${PULSE_SESSION_TOKEN:?PULSE_SESSION_TOKEN is required}
     depends_on:
       postgres:
         condition: service_healthy

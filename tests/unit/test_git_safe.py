@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from engineering_pulse.security.git_safe import GitSafetyError, build_git_command, git_env, run_git
+from engineering_pulse.security.git_safe import GitSafetyError, build_git_command, file_protocol_for, git_env, run_git
 
 
 def test_command_disables_hooks_filters_and_checkout() -> None:
@@ -12,6 +12,12 @@ def test_command_disables_hooks_filters_and_checkout() -> None:
     assert "core.hooksPath=/dev/null" in rendered
     assert "core.symlinks=false" in rendered
     assert "filter.lfs.smudge=" in rendered
+    assert "fetch.fsckObjects=true" in rendered
+    assert "transfer.fsckObjects=true" in rendered
+    assert "protocol.file.allow=user" in rendered
+    assert "protocol.file.allow=always" not in rendered
+    assert file_protocol_for(["submodule", "update"]) == "never"
+    assert file_protocol_for(["fetch", "git@github.com:org/repo.git"]) == "never"
     assert "--no-ext-diff" not in rendered or True
     env = git_env({})
     assert env["GIT_CONFIG_NOSYSTEM"] == "1"

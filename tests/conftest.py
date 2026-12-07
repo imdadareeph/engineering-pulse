@@ -13,6 +13,11 @@ from sqlalchemy.orm import Session
 
 os.environ.setdefault("PULSE_LLM_PROVIDER", "stub")
 os.environ.setdefault("PULSE_KEYRING", "memory")
+# Test database only. Compose refuses to start without PULSE_DB_PASSWORD.
+os.environ.setdefault(
+    "DATABASE_URL",
+    "postgresql+psycopg://pulse:pulse@127.0.0.1:5432/engineering_pulse",
+)
 
 from engineering_pulse.db import session_scope, truncate_application_tables  # noqa: E402
 from engineering_pulse.demo.run import ensure_roles  # noqa: E402

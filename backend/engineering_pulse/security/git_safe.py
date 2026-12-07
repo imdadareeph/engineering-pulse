@@ -32,7 +32,9 @@ SAFETY_CONFIG: tuple[str, ...] = (
     "-c",
     "diff.external=",
     "-c",
-    "protocol.file.allow=always",
+    "fetch.fsckObjects=true",
+    "-c",
+    "transfer.fsckObjects=true",
 )
 
 DIFF_FLAGS: tuple[str, ...] = ("--no-ext-diff", "--no-textconv")
@@ -42,6 +44,18 @@ class GitSafetyError(RuntimeError):
     pass
 
 
+def file_protocol_for(args: Sequence[str]) -> str:
+    """Local explicit fetches may use the file protocol. Submodules and remotes may not."""
+    if not args:
+        return "user"
+    if args[0] == "submodule":
+        return "never"
+    for arg in args:
+        if arg.startswith("git@") or ("://" in arg and not arg.startswith("file:")):
+            return "never"
+    return "user"
+
+
 def build_git_command(args: Sequence[str]) -> list[str]:
     if not args:
         raise GitSafetyError("empty git command")
@@ -49,7 +63,8 @@ def build_git_command(args: Sequence[str]) -> list[str]:
         raise GitSafetyError("git config is disabled")
     if args[0] == "checkout":
         raise GitSafetyError("git checkout is disabled; read blobs with git show")
-    return ["git", *SAFETY_CONFIG, *args]
+    protocol = file_protocol_for(args)
+    return ["git", *SAFETY_CONFIG, "-c", f"protocol.file.allow={protocol}", *args]
 
 
 def git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:

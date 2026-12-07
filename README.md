@@ -24,7 +24,7 @@ keyring set engineering-pulse confluence-arch-token
 
 On a machine without a keyring daemon, `PULSE_KEYRING=memory` keeps secrets in the process only. Do not put tokens in `.env` or YAML.
 
-The API listens on `127.0.0.1:8080`. Send `X-Pulse-Principal` with the caller's external id. The stdio MCP adapter is `python -m engineering_pulse.mcp_server` and does not open a port.
+The API listens on `127.0.0.1:8080` and requires `Authorization: Bearer` with a local session token. The token is stored in the OS keychain and a mode-0600 file, and the server maps it to a principal. `X-Pulse-Principal` is not a credential. Postgres in Compose binds to `127.0.0.1` and refuses to start without `PULSE_DB_PASSWORD` (`make up` loads it from keychain item `db-password`). The stdio MCP adapter reads `PULSE_SESSION_TOKEN` and does not open a port.
 
 ```bash
 make api

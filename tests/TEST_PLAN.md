@@ -64,7 +64,7 @@ python -m pytest tests/integration/test_answer_key.py
 | `DONE_WITHOUT_IMPLEMENTATION_EVIDENCE` for ENG-101 | `test_done_without_implementation_evidence` (`xfail`, Delivery/Knowledge module not built yet) |
 | `DOCUMENTATION_STALE` for PAGE-1 | `test_documentation_stale_for_page_1` (`xfail`, same reason) |
 
-Security-review regressions are `xfail(strict=True)` with reason `security fix pending (Sentinel item N)`. They fail until the engine matches the assertion, and a pass fails CI until the marker is removed.
+Security-review regressions for Sentinel items 1, 3, and 8 now pass and no longer carry `xfail`. Delivery and Knowledge module tests stay `xfail(strict=True)`.
 
 | Sentinel | Test | Expected behavior |
 | --- | --- | --- |
