@@ -16,10 +16,16 @@ from sqlalchemy import select, text
 
 from engineering_pulse.db import session_scope
 from engineering_pulse.models import EngineeringEvent, Finding, Report
-from engineering_pulse.security.acl import acl_exists_sql, scope_covers, visible_resource_keys
+from engineering_pulse.security.acl import acl_exists_sql, scope_covers
 from engineering_pulse.security.authz import AuthorizationError, principal_by_external_id, require_capability
 from engineering_pulse.security.keychain import configure_keyring
 from engineering_pulse.security.logging import install_redacting_logs
+from engineering_pulse.security.projection import (
+    load_caller_scope,
+    load_finding_evidence,
+    project_finding_view,
+    project_report_content,
+)
 from engineering_pulse.security.session_token import resolve_session_token
 from engineering_pulse.settings import get_settings
 
@@ -71,7 +77,8 @@ def _call(name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         if principal is None:
             raise PermissionError("unknown principal")
         require_capability(session, principal, "data:read")
-        visible = visible_resource_keys(session, principal.id)
+        scope = load_caller_scope(session, principal.id)
+        visible = scope["visible"]
         if name == "list_events":
             acl = acl_exists_sql("engineering_events.acl_resource_type", "engineering_events.acl_resource_id")
             rows = session.execute(
@@ -120,18 +127,40 @@ def _call(name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
             ).mappings()
             return {"events": [dict(row) for row in rows]}
         if name == "list_findings":
+            visible_findings = [
+                finding
+                for finding in session.scalars(select(Finding)).all()
+                if f"{finding.acl_resource_type}:{finding.acl_resource_id}" in visible
+            ]
+            evidence = load_finding_evidence(session, [finding.id for finding in visible_findings])
             findings = []
-            for finding in session.scalars(select(Finding)).all():
-                if f"{finding.acl_resource_type}:{finding.acl_resource_id}" in visible:
-                    findings.append(
-                        {
-                            "id": str(finding.id),
-                            "finding_type": finding.finding_type,
-                            "title": finding.title,
-                            "severity": finding.severity,
-                            "evidence_class": finding.evidence_class,
-                        }
-                    )
+            for finding in visible_findings:
+                view = project_finding_view(
+                    {
+                        "finding_type": finding.finding_type,
+                        "title": finding.title,
+                        "description": finding.description,
+                        "repository": finding.acl_resource_id,
+                        "metadata": finding.metadata_json,
+                        "evidence": evidence.get(finding.id, []),
+                    },
+                    visible,
+                    visible_jira=scope["jira"],
+                    visible_pages=scope["pages"],
+                )
+                if view is None:
+                    continue
+                findings.append(
+                    {
+                        "id": str(finding.id),
+                        "finding_type": finding.finding_type,
+                        "title": view["title"],
+                        "description": view["description"],
+                        "metadata": view["metadata"],
+                        "severity": finding.severity,
+                        "evidence_class": finding.evidence_class,
+                    }
+                )
             return {"findings": findings}
         if name == "list_reports":
             reports = []
@@ -142,7 +171,14 @@ def _call(name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         loaded = session.get(Report, UUID(str(arguments["id"])))
         if loaded is None or not scope_covers(visible, list(loaded.access_scope)):
             return {"report": None}
-        return {"report": loaded.content}
+        return {
+            "report": project_report_content(
+                dict(loaded.content),
+                visible,
+                visible_jira=scope["jira"],
+                visible_pages=scope["pages"],
+            )
+        }
 
 
 def main() -> None:

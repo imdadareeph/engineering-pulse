@@ -18,6 +18,7 @@ from engineering_pulse.models import (
     FindingObservation,
     Principal,
     PrincipalGroup,
+    Project,
 )
 from engineering_pulse.models import EngineeringEvent as EngineeringEventRow
 from engineering_pulse.security.redactor import assert_no_secrets, prepare_untrusted
@@ -202,6 +203,7 @@ def upsert_finding(
         session.flush()
     else:
         existing.last_observed_at = now
+        existing.title = title
         existing.severity = severity
         existing.confidence = confidence
         existing.impact_score = impact_score
@@ -209,6 +211,9 @@ def upsert_finding(
         existing.description = description
         existing.evidence_class = evidence_class
         existing.policy_rationale = policy_rationale
+        existing.metadata_json = metadata
+        existing.acl_resource_type = acl_resource_type
+        existing.acl_resource_id = acl_resource_id
     if evidence_id is not None:
         linked = session.scalar(
             select(FindingEvidence).where(
@@ -379,4 +384,12 @@ def replace_access(
                     )
                 )
     session.flush()
+    from engineering_pulse.ingestion.dependencies import record_dependency_inconsistencies
+
+    for project in session.scalars(select(Project)).all():
+        record_dependency_inconsistencies(
+            session,
+            organization_id=project.organization_id,
+            project_id=project.id,
+        )
     return written

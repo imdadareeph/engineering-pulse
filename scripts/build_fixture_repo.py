@@ -80,6 +80,7 @@ def _yml(*, password: str, include_canary: bool, pool: bool, endpoint: bool) -> 
     lines.extend(["  kafka:", "    bootstrap: kafka:9092"])
     if endpoint:
         lines.append("  endpoint: https://payments.internal/v2")
+    lines.extend(["service:", "  id: payments"])
     if include_canary:
         lines.append(f"leak: {git_canary()}")
     return "\n".join(lines) + "\n"
@@ -94,6 +95,11 @@ def build_ledger(destination: Path) -> None:
     now = datetime.now(UTC)
     _write(destination, "README.md", "# Ledger service\n\nStill on shared-library 2.4.0.\n")
     _write(destination, "pom.xml", _pom("2.4.0"))
+    _write(
+        destination,
+        "src/main/resources/application.yml",
+        "service:\n  id: payments\nspring:\n  kafka:\n    bootstrap: kafka:9092\n",
+    )
     _run(destination, ["add", "."])
     _run(destination, ["commit", "-m", "Initial ledger service"], when=now - timedelta(days=12))
 
@@ -141,7 +147,20 @@ def build(destination: Path) -> None:
         _yml(password=ROTATED_PASSWORD, include_canary=False, pool=True, endpoint=True),
     )
     _write(destination, "src/main/resources/application.properties", "feature.flag.payments=true\n")
-    _run(destination, ["add", "src/main/resources/application.yml", "src/main/resources/application.properties"])
+    _write(
+        destination,
+        "src/main/resources/application-prod.yml",
+        "service:\n  id: payments\nspring:\n  endpoint: https://payments.internal/prod\n",
+    )
+    _run(
+        destination,
+        [
+            "add",
+            "src/main/resources/application.yml",
+            "src/main/resources/application.properties",
+            "src/main/resources/application-prod.yml",
+        ],
+    )
     _run(
         destination,
         ["commit", "-m", "Adjust datasource pool and endpoint"],

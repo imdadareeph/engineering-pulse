@@ -39,3 +39,37 @@ h1 {
 .critical {
   color: #ff8b8b;
 }
+
+.nav {
+  margin-bottom: 8px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  margin: 16px 0;
+}
+
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #93a0b5;
+  font-size: 0.85rem;
+}
+
+.filters input,
+.filters select,
+.filters button {
+  background: #121923;
+  color: #e7eef8;
+  border: 1px solid #243044;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+code {
+  color: #c9d7ee;
+}
