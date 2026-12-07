@@ -9,12 +9,13 @@ Ollama runs on the host so a Mac can use the Metal GPU. Docker Compose runs Post
 ## Quick start
 
 ```bash
-python3 -m pip install -e ".[dev]"
-make up          # Postgres + pgvector
-make ingest-demo
-make radar
-make drift
+./build.sh
+./run.sh --demo
+./run.sh --demo --dashboard   # also starts the Compose dashboard on 127.0.0.1:3000
+./run.sh stop                 # docker compose down
 ```
+
+`./build.sh` checks for python3.12 (or uv), node/npm, git, Docker Compose v2, and ollama, then runs `make install`, the dashboard production build, and `docker compose pull` for the pinned Postgres image. It does not install missing tools and it does not build any mirrored repository. `./run.sh` is a wrapper around `make up`, `make migrate`, and `make api`. The database password comes from `PULSE_DB_PASSWORD` or the keychain item `db-password`. If neither is set, the script stops. It never prints the password or the session token.
 
 `make radar` prints a Change Radar briefing for the last 30 days and writes `data/reports/latest.json`. `make drift` prints dependency and config drift for that window and writes `data/reports/drift.json`.
 
