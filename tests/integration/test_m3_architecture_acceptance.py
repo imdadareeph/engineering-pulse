@@ -29,16 +29,22 @@ carry no xfail marker.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import os
+import pty
 import re
 import subprocess
+import threading
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import pytest
 import yaml
@@ -47,7 +53,6 @@ from sqlalchemy.orm import Session
 from tests.fixtures.qa_org.build_architecture_m3 import TRIPWIRE, build_architecture_m3_org
 from tests.fixtures.qa_org.build_fixture_org import read_canary
 from tests.integration.test_answer_key import (
-    QA_DIR,
     _assert_canary_absent,
     _resolve,
     _stored_text,
@@ -58,7 +63,6 @@ from engineering_pulse.demo.run import git_access_grants
 from engineering_pulse.ingestion.store import replace_access
 from engineering_pulse.models import GraphEdge, GraphNode
 from engineering_pulse.security.authz import principal_by_external_id
-from engineering_pulse.settings import REPO_ROOT
 
 # ---------------------------------------------------------------------------
 # Proposed contract names live here only, so a rename is a one-line change.
@@ -75,6 +79,10 @@ CONTRACT = {
     "api_services": "/api/v1/architecture/services",
     "api_graph": "/api/v1/architecture/graph",
     "api_export": "/api/v1/architecture/export",
+    # Detail for one service; ``{service_id}`` is a node id such as ``service:svc-orders``.
+    "api_service_detail": "/api/v1/architecture/services/{service_id}",
+    # Query parameter on graph and services that narrows the answer to one service id.
+    "service_param": "service",
 }
 # Values for ``?format=`` on the export endpoint. Builder appends "backstage" or "structurizr"
 # when those exports exist and every leak test below covers them automatically.
@@ -93,12 +101,20 @@ KINDS = {
 #                               "outbound_count", "inbound_count", "co_change_count"}]}
 # Evidence item: {"type": "file", "repo", "path", "line"[, "environment"]}
 #             or {"type": "commit", "repo", "sha"[, "subject"]}
+# Service detail body: the /services item fields plus "edges": [edge, ...], every edge that touches the service
+#   and that the caller may see (same edge shape and evidence as the graph).
+# ``graph?service=<id>``: only edges that touch that service, and the nodes at their ends.
+# ``services?service=<id>``: a list holding only that service.
+# A service the caller cannot see answers exactly like one that does not exist: 404 with the same body.
 # Node id is "service:<repo>" or "library:<group>:<artifact>". Edge ids are opaque.
 # Edge attributes: DEPENDS_ON_LIBRARY has "version"; CO_CHANGED_WITH has "shared_jira_keys" and "weight".
 
-KEY_PATH = QA_DIR / "expected_architecture_m3.json"
+# Paths come from this file, not from the engine's settings, so the self-checks need nothing from the engine.
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "tests" / "fixtures" / "qa_org"
+KEY_PATH = FIXTURES / "expected_architecture_m3.json"
 KEY: dict[str, Any] = json.loads(KEY_PATH.read_text(encoding="utf-8"))
-M2_SOURCES = QA_DIR / "sources_m2.yaml"
+M2_SOURCES = FIXTURES / "sources_m2.yaml"
 VAULT = "svc-vault"
 BUILD_TOOLS = {"mvn", "mvnw", "mvnw.cmd", "gradle", "gradlew", "gradlew.bat", "ant", "sbt", "bazel", "make"}
 
@@ -211,6 +227,7 @@ def _dump(value: Any) -> str:
     return json.dumps(value, sort_keys=True, default=str)
 
 
+@cache
 def _commit_shas(checkout: Path, repo: str) -> dict[str, str]:
     out = subprocess.run(
         ["git", "-C", str(checkout / repo), "log", "--format=%H%x09%s"],
@@ -221,31 +238,34 @@ def _commit_shas(checkout: Path, repo: str) -> dict[str, str]:
     return {line.split("\t", 1)[1]: line.split("\t", 1)[0] for line in out.splitlines() if "\t" in line}
 
 
-def _has_evidence(actual: list[dict[str, Any]], wanted: dict[str, Any], checkout: Path) -> bool:
-    for item in actual:
-        if item.get("type") != wanted["type"] or item.get("repo") != wanted["repo"]:
-            continue
-        if wanted["type"] == "file":
-            if item.get("path") == wanted["path"] and item.get("line") == wanted["line"]:
-                if "environment" in item and item["environment"] != wanted.get("environment"):
-                    continue
-                return True
-        else:
-            sha = _commit_shas(checkout, wanted["repo"]).get(wanted["subject"])
-            given = str(item.get("sha") or "")
-            if sha and len(given) >= 7 and sha.startswith(given):
-                return True
-    return False
+def _evidence_matches(item: dict[str, Any], wanted: dict[str, Any], checkout: Path) -> bool:
+    if item.get("type") != wanted["type"] or item.get("repo") != wanted["repo"]:
+        return False
+    if wanted["type"] == "file":
+        if item.get("path") != wanted["path"] or item.get("line") != wanted["line"]:
+            return False
+        return "environment" not in item or item["environment"] == wanted.get("environment")
+    sha = _commit_shas(checkout, wanted["repo"]).get(wanted["subject"])
+    given = str(item.get("sha") or "")
+    return bool(sha) and len(given) >= 7 and str(sha).startswith(given)
 
 
 def _assert_edge_matches(actual: dict[str, Any], wanted: dict[str, Any], checkout: Path) -> None:
+    """Evidence must be exactly the key's set: nothing missing, nothing extra, no duplicates."""
     label = wanted["id"]
     evidence = list(actual.get("evidence") or [])
     assert evidence, f"{label}: edge has no evidence"
     for item in evidence:
         assert item.get("type") in {"file", "commit"}, f"{label}: unknown evidence type {item}"
     for needed in wanted["evidence"]:
-        assert _has_evidence(evidence, needed, checkout), f"{label}: missing evidence {needed}"
+        assert any(
+            _evidence_matches(item, needed, checkout) for item in evidence
+        ), f"{label}: missing evidence {needed}"
+    for item in evidence:
+        assert any(
+            _evidence_matches(item, needed, checkout) for needed in wanted["evidence"]
+        ), f"{label}: extra evidence not in the answer key: {item}"
+    assert len(evidence) == len(wanted["evidence"]), f"{label}: duplicate evidence items"
     if "environments" in wanted:
         assert sorted(actual.get("environments") or []) == wanted["environments"], f"{label}: environments differ"
     attributes = actual.get("attributes") or {}
@@ -313,39 +333,113 @@ def _expected_service_counts(principal: str) -> dict[str, dict[str, int]]:
 
 
 # --------------------------------------------------------------------------- build guard
+OS_EXEC = ("execl", "execle", "execlp", "execlpe", "execv", "execve", "execvp", "execvpe")
+OS_SPAWN = (
+    "spawnl",
+    "spawnle",
+    "spawnlp",
+    "spawnlpe",
+    "spawnv",
+    "spawnve",
+    "spawnvp",
+    "spawnvpe",
+    "posix_spawn",
+    "posix_spawnp",
+)
+OS_SHELL = ("system", "popen")
+OS_FORK = ("fork", "forkpty")
+
+
+def _first_path(args: tuple[Any, ...]) -> str:
+    for value in args:
+        if isinstance(value, str | bytes | os.PathLike):
+            return Path(os.fsdecode(value)).name
+    return ""
+
+
 @contextmanager
 def _only_git_may_run(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """Record every process the code spawns. Anything other than ``git`` is a violation.
+    """Record every process the code tries to start. Anything other than ``git`` is a violation.
 
-    Violations are collected, not only raised, so code that swallows exceptions still fails the test.
+    Covered: ``subprocess`` (every call goes through ``Popen``), ``os.system``/``popen``, all ``os.exec*``,
+    all ``os.spawn*`` and ``posix_spawn*``, ``os.fork``/``forkpty``, ``pty.spawn``/``fork``, and asyncio
+    (``create_subprocess_exec``/``shell`` and the event loop's ``subprocess_exec``/``shell``). Only ``git``
+    is let through, and only by ``Popen``, ``os.spawn*``/``posix_spawn*`` and ``create_subprocess_exec``.
+
+    Violations are collected, not only raised, so code that swallows the exception still fails the test.
+    ``from asyncio import create_subprocess_exec`` done before the guard starts is not caught here, but it ends
+    in ``Popen``, which is.
     """
     violations: list[str] = []
     real_init = subprocess.Popen.__init__
 
-    def describe(args: Any) -> tuple[str, str]:
-        argv = [args] if isinstance(args, str | bytes | os.PathLike) else list(args)
-        flat = " ".join(os.fsdecode(part) for part in argv)
-        return Path(os.fsdecode(argv[0])).name if argv else "", flat
+    def record(label: str, exe: str, detail: str) -> None:
+        violations.append(f"{label}: {detail}" + (" (build tool)" if exe in BUILD_TOOLS else ""))
+        raise AssertionError(f"architecture ingestion must not start {detail!r} via {label}: only git may run")
 
     def guarded_init(self: Any, args: Any, *a: Any, **kw: Any) -> None:
-        exe, flat = describe(args)
+        argv = [args] if isinstance(args, str | bytes | os.PathLike) else list(args)
+        flat = " ".join(os.fsdecode(part) for part in argv)
+        exe = Path(os.fsdecode(argv[0])).name if argv else ""
         if exe != "git" or kw.get("shell"):
-            violations.append(flat + (" (build tool)" if exe in BUILD_TOOLS else ""))
-            raise AssertionError(f"architecture ingestion must not run {flat!r}: only git may be spawned")
+            record("subprocess.Popen", exe, flat)
         real_init(self, args, *a, **kw)
 
-    def forbidden(name: str) -> Any:
-        def blocked(*a: Any, **kw: Any) -> Any:
-            violations.append(f"{name}{a!r}")
-            raise AssertionError(f"architecture ingestion must not call os.{name}")
+    inside_git = threading.local()
 
-        return blocked
+    def os_wrapper(name: str, real: Any, allow_git: bool) -> Any:
+        def wrapper(*a: Any, **kw: Any) -> Any:
+            # ``os.spawn*`` is built on fork + exec in the os module; once the program is known to be git,
+            # those two calls are let through for the duration of that one spawn.
+            if getattr(inside_git, "on", False) and (name in OS_FORK or name in OS_EXEC):
+                return real(*a, **kw)
+            exe = _first_path(a)
+            if allow_git and exe == "git":
+                inside_git.on = True
+                try:
+                    return real(*a, **kw)
+                finally:
+                    inside_git.on = False
+            record(f"os.{name}", exe, repr(a)[:200])
+
+        return wrapper
+
+    def async_wrapper(label: str, real: Any, allow_git: bool, program_index: int) -> Any:
+        async def wrapper(*a: Any, **kw: Any) -> Any:
+            program = a[program_index] if len(a) > program_index else ""
+            exe = Path(os.fsdecode(program)).name if isinstance(program, str | bytes | os.PathLike) else ""
+            if allow_git and exe == "git":
+                return await real(*a, **kw)
+            record(label, exe, repr(a)[:200])
+
+        return wrapper
+
+    def blocked_pty(label: str) -> Any:
+        def wrapper(*a: Any, **kw: Any) -> Any:
+            record(label, "", repr(a)[:200])
+
+        return wrapper
 
     with monkeypatch.context() as patch:
         patch.setattr(subprocess.Popen, "__init__", guarded_init)
-        for name in ("system", "popen", "posix_spawn", "posix_spawnp", "execv", "execve", "execvp"):
+        for name in (*OS_EXEC, *OS_SHELL, *OS_FORK, *OS_SPAWN):
             if hasattr(os, name):
-                patch.setattr(os, name, forbidden(name))
+                patch.setattr(os, name, os_wrapper(name, getattr(os, name), allow_git=name in OS_SPAWN))
+        patch.setattr(pty, "spawn", blocked_pty("pty.spawn"))
+        patch.setattr(pty, "fork", blocked_pty("pty.fork"))
+        for module in (asyncio, asyncio.subprocess):
+            for kind in ("exec", "shell"):
+                attr = f"create_subprocess_{kind}"
+                patch.setattr(
+                    module,
+                    attr,
+                    async_wrapper(f"asyncio.{attr}", getattr(module, attr), kind == "exec", 0),
+                )
+        loop_class = asyncio.base_events.BaseEventLoop
+        for kind in ("exec", "shell"):
+            attr = f"subprocess_{kind}"
+            # (self, protocol_factory, program or cmd, ...): the program is at index 2
+            patch.setattr(loop_class, attr, async_wrapper(f"loop.{attr}", getattr(loop_class, attr), kind == "exec", 2))
         yield violations
 
 
@@ -390,7 +484,7 @@ def _reference_parse(org: Path) -> dict[str, dict[str, Any]]:
             env = config.stem.removeprefix("application-")
             lines = config.read_text("utf-8").splitlines()
             for config_key, value in _flatten(yaml.safe_load(config.read_text("utf-8"))).items():
-                match = re.match(r"^https?://([a-z0-9-]+)(?::\d+)?(?:/|$)", str(value))
+                match = re.match(r"^https?://([a-z0-9-]+)(?:\.[a-z0-9.-]+)?(?::\d+)?(?:/|$)", str(value))
                 if not (config_key.endswith("base-url") and match and match.group(1) in services):
                     continue
                 line = next(i for i, text_line in enumerate(lines, 1) if str(value) in text_line)
@@ -472,7 +566,7 @@ def test_answer_key_views_follow_the_access_rule(tmp_path: Path) -> None:
 def test_m3_builder_keeps_the_delete_guard_and_tripwires(tmp_path: Path) -> None:
     """The overlay builder reuses the milestone 1 guard and arms the build tripwires."""
     with pytest.raises(ValueError, match="git work tree"):
-        build_architecture_m3_org(REPO_ROOT / ".fixture-org-m3")
+        build_architecture_m3_org(ROOT / ".fixture-org-m3")
     (tmp_path / "keep.txt").write_text("precious", encoding="utf-8")
     with pytest.raises(ValueError, match="marker"):
         build_architecture_m3_org(tmp_path)
@@ -482,6 +576,68 @@ def test_m3_builder_keeps_the_delete_guard_and_tripwires(tmp_path: Path) -> None
     assert (org / "svc-payments" / "gradlew").stat().st_mode & 0o100
     assert not list(org.rglob(TRIPWIRE))
     assert read_canary() in (org / "svc-orders/src/main/resources/application-dev.yml").read_text("utf-8")
+
+
+def test_spawn_guard_blocks_every_route_and_allows_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The no-build guard itself: each spawn route is recorded and refused, and plain git still runs.
+
+    Nothing here can start a program: blocked calls raise before anything runs, and the paths do not exist.
+    ``os.fork`` and ``os.forkpty`` are checked by identity, never called.
+    """
+    ghost = "/nonexistent-qa-guard/gradlew"
+    real_fork, real_forkpty = os.fork, os.forkpty
+    loop = asyncio.new_event_loop()
+    attempts: dict[str, Any] = {
+        "Popen": lambda: subprocess.Popen([ghost]),
+        "run": lambda: subprocess.run(["mvn", "-v"], check=False),
+        "run shell": lambda: subprocess.run("gradle build", shell=True, check=False),
+        "os.system": lambda: os.system("gradlew build"),
+        "os.popen": lambda: os.popen("mvn -v"),
+        "os.execl": lambda: os.execl(ghost, ghost),
+        "os.execle": lambda: os.execle(ghost, ghost, {}),
+        "os.execlp": lambda: os.execlp(ghost, ghost),
+        "os.execlpe": lambda: os.execlpe(ghost, ghost, {}),
+        "os.execv": lambda: os.execv(ghost, [ghost]),
+        "os.execve": lambda: os.execve(ghost, [ghost], {}),
+        "os.execvp": lambda: os.execvp(ghost, [ghost]),
+        "os.execvpe": lambda: os.execvpe(ghost, [ghost], {}),
+        "os.spawnl": lambda: os.spawnl(os.P_NOWAIT, ghost, ghost),
+        "os.spawnle": lambda: os.spawnle(os.P_NOWAIT, ghost, ghost, {}),
+        "os.spawnlp": lambda: os.spawnlp(os.P_NOWAIT, ghost, ghost),
+        "os.spawnlpe": lambda: os.spawnlpe(os.P_NOWAIT, ghost, ghost, {}),
+        "os.spawnv": lambda: os.spawnv(os.P_NOWAIT, ghost, [ghost]),
+        "os.spawnve": lambda: os.spawnve(os.P_NOWAIT, ghost, [ghost], {}),
+        "os.spawnvp": lambda: os.spawnvp(os.P_NOWAIT, ghost, [ghost]),
+        "os.spawnvpe": lambda: os.spawnvpe(os.P_NOWAIT, ghost, [ghost], {}),
+        "os.posix_spawn": lambda: os.posix_spawn(ghost, [ghost], {}),
+        "os.posix_spawnp": lambda: os.posix_spawnp(ghost, [ghost], {}),
+        "asyncio exec": lambda: asyncio.run(asyncio.create_subprocess_exec(ghost)),
+        "asyncio shell": lambda: asyncio.run(asyncio.create_subprocess_shell("gradlew build")),
+        "asyncio.subprocess exec": lambda: asyncio.run(asyncio.subprocess.create_subprocess_exec(ghost)),
+        "asyncio.subprocess shell": lambda: asyncio.run(asyncio.subprocess.create_subprocess_shell("mvn -v")),
+        "loop.subprocess_exec": lambda: loop.run_until_complete(
+            loop.subprocess_exec(asyncio.SubprocessProtocol, ghost)
+        ),
+        "loop.subprocess_shell": lambda: loop.run_until_complete(
+            loop.subprocess_shell(asyncio.SubprocessProtocol, "gradlew build")
+        ),
+        "pty.spawn": lambda: pty.spawn([ghost]),
+        "pty.fork": lambda: pty.fork(),
+    }
+    try:
+        with _only_git_may_run(monkeypatch) as violations:
+            assert subprocess.run(["git", "--version"], capture_output=True, check=False).returncode == 0
+            assert os.spawnvp(os.P_WAIT, "git", ["git", "--version"]) == 0
+            for name, attempt in attempts.items():
+                with pytest.raises(AssertionError, match="only git may run"):
+                    attempt()
+                assert len(violations) >= 1, name
+            assert os.fork is not real_fork and os.forkpty is not real_forkpty
+            assert len(violations) == len(attempts), "each attempt must be recorded exactly once"
+            assert any("(build tool)" in line for line in violations)
+    finally:
+        loop.close()
+    assert os.fork is real_fork and os.forkpty is real_forkpty, "the guard must restore os.fork"
 
 
 # =========================================================================== discovery
@@ -550,13 +706,19 @@ def test_service_to_service_edges_from_config_with_evidence(m3: dict[str, Any]) 
 
 @XFAIL_INGEST
 def test_external_urls_do_not_become_service_edges(m3: dict[str, Any]) -> None:
-    """``*.gateway.fixture.invalid`` and ``notify.endpoint`` hosts are external. They add no node and no edge."""
+    """``*.gateway.fixture.invalid`` and ``notify.endpoint`` hosts are external. They add no node and no edge.
+
+    Rule (see TEST_PLAN): an edge needs a ``*base-url`` key whose host's first DNS label is a known repo name.
+    """
     session = _ready(m3)
     security = _service_map(session, "qa-security")
-    assert "fixture.invalid" not in _dump(security["nodes"])
+    external_hosts = {urlparse(url).hostname for url in KEY["ignored_config_urls"]}
+    assert external_hosts and None not in external_hosts
     for edge in _of_kind(security["edges"], "calls_service"):
         assert edge["source"].startswith("service:svc-") and edge["target"].startswith("service:svc-")
-        assert "fixture.invalid" not in _dump(edge)
+    for host in external_hosts:
+        assert host not in _dump(security["nodes"]), f"external host {host} became a node"
+        assert host not in _dump(_of_kind(security["edges"], "calls_service")), f"external host {host} became an edge"
     for url in KEY["ignored_config_urls"]:
         assert url not in _dump(security)
 
@@ -787,18 +949,137 @@ def test_api_qa_security_architecture_includes_restricted_service(m3: dict[str, 
         _assert_no_canary(response.text, f"export {fmt}")
 
 
+_MAP_MARKERS = ("svc-", "service:", "library:", "billing-client", "shared-lib", '"nodes"', '"edges"', '"services"')
+
+
+def _assert_no_map_content(response: Any, where: str) -> None:
+    for marker in _MAP_MARKERS:
+        assert marker not in response.text, f"{where}: body contains map content ({marker!r}): {response.text[:200]}"
+
+
+def _architecture_paths() -> list[str]:
+    detail = CONTRACT["api_service_detail"].format(service_id="service:svc-orders")
+    return [CONTRACT["api_services"], CONTRACT["api_graph"], CONTRACT["api_export"], detail]
+
+
 @XFAIL_API
 def test_api_requires_a_session_token(m3: dict[str, Any], token_dir: Path) -> None:
-    """No token, an invented principal header, or an unknown export format never returns the map."""
+    """No token, a forged principal header, a garbage bearer or a leaked token hash never returns map content.
+
+    The leaked hash is the SHA-256 of a valid token and every 64-hex value found in ``session-tokens.json``.
+    Each must answer 401 on every architecture endpoint (services, graph, export, service detail).
+    """
     _ready(m3)
     client, headers = _client_and_headers("qa-dev")
-    for path in (CONTRACT["api_services"], CONTRACT["api_graph"], CONTRACT["api_export"]):
-        anonymous = client.get(path, params={"format": EXPORT_FORMATS[0]})
-        assert anonymous.status_code == 401
-        forged = client.get(path, headers={"X-Pulse-Principal": "qa-security"}, params={"format": EXPORT_FORMATS[0]})
-        assert forged.status_code == 401
-        for response in (anonymous, forged):
-            assert "svc-" not in response.text
+    token = headers["Authorization"].split(" ", 1)[1]
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    store = token_dir / "session-tokens.json"
+    stored = set(re.findall(r"\b[0-9a-f]{64}\b", store.read_text(encoding="utf-8"))) if store.is_file() else set()
+    bearers = {"garbage": "not-a-real-token", "hex-garbage": "a" * 64, "leaked sha256 of a valid token": digest}
+    bearers.update({f"stored hash {i}": value for i, value in enumerate(sorted(stored))})
+    for path in _architecture_paths():
+        params = {"format": EXPORT_FORMATS[0]}
+        anonymous = client.get(path, params=params)
+        forged = client.get(path, headers={"X-Pulse-Principal": "qa-security"}, params=params)
+        for label, response in (("no token", anonymous), ("principal header only", forged)):
+            assert response.status_code == 401, f"{path} with {label}: {response.status_code}"
+            _assert_no_map_content(response, f"{path} with {label}")
+        for label, value in bearers.items():
+            response = client.get(path, headers={"Authorization": f"Bearer {value}"}, params=params)
+            assert response.status_code == 401, f"{path} with bearer {label}: {response.status_code}"
+            _assert_no_map_content(response, f"{path} with bearer {label}")
     bad = client.get(CONTRACT["api_export"], headers=headers, params={"format": "not-a-format"})
     assert bad.status_code in {400, 404, 422}
     _assert_no_vault(bad.text, "export with unknown format")
+
+
+def _incident_edges(principal: str, service_id: str) -> list[dict[str, Any]]:
+    return [e for e in _view_edges(principal) if service_id in (e["source"], e["target"])]
+
+
+def _assert_edges_exact(actual: list[dict[str, Any]], wanted: list[dict[str, Any]], checkout: Path, where: str) -> None:
+    keys = [_edge_key(e) for e in actual]
+    assert len(keys) == len(set(keys)), f"{where}: duplicate edges"
+    assert sorted(keys) == sorted(_edge_key(e) for e in wanted), f"{where}: edge set differs from the key"
+    for edge in actual:
+        _assert_edge_matches(edge, KEY_EDGES[_edge_key(edge)], checkout)
+
+
+@XFAIL_API
+def test_api_hidden_service_is_404_and_indistinguishable_from_missing(m3: dict[str, Any], token_dir: Path) -> None:
+    """A service the caller cannot see answers like one that does not exist: 404, same body, never 403.
+
+    Checked on the detail route, on ``graph?service=`` and on ``services?service=``. qa-security gets 200 for
+    svc-vault. qa-dev gets 200 for svc-orders with no vault edge. Counts and edges follow the answer key.
+    """
+    _ready(m3)
+    client, security = _client_and_headers("qa-security")
+    _, dev = _client_and_headers("qa-dev")
+    param = CONTRACT["service_param"]
+    hidden, missing, visible = f"service:{VAULT}", "service:svc-does-not-exist", "service:svc-orders"
+
+    def probes(service_id: str) -> dict[str, tuple[str, dict[str, str] | None]]:
+        return {
+            "detail": (CONTRACT["api_service_detail"].format(service_id=service_id), None),
+            "graph": (CONTRACT["api_graph"], {param: service_id}),
+            "services": (CONTRACT["api_services"], {param: service_id}),
+        }
+
+    for name in probes(hidden):
+        hidden_path, hidden_params = probes(hidden)[name]
+        missing_path, missing_params = probes(missing)[name]
+        for who, headers in (("qa-dev", dev),):
+            gone = client.get(missing_path, headers=headers, params=missing_params)
+            denied = client.get(hidden_path, headers=headers, params=hidden_params)
+            assert gone.status_code == 404, f"{name}: a missing id must be 404, got {gone.status_code}"
+            assert denied.status_code == 404, f"{name} as {who}: a hidden service must be 404, got {denied.status_code}"
+            assert denied.headers["content-type"] == gone.headers["content-type"], f"{name}: content types differ"
+            assert sorted(denied.headers) == sorted(gone.headers), f"{name}: response headers differ"
+            assert (
+                denied.json() == gone.json()
+            ), f"{name}: hidden and missing bodies differ ({denied.text!r} vs {gone.text!r}); do not echo the id"
+            _assert_no_vault(denied.text, f"{name} 404 body")
+            _assert_no_vault(dict(denied.headers), f"{name} 404 headers")
+
+    # qa-security: the restricted service exists.
+    security_counts = _expected_service_counts("qa-security")[VAULT]
+    path, _ = probes(hidden)["detail"]
+    response = client.get(path, headers=security)
+    assert response.status_code == 200, response.text
+    detail = response.json()
+    assert detail["id"] == hidden and detail["name"] == VAULT and detail["repository"] == VAULT
+    for field, value in security_counts.items():
+        assert detail[field] == value, f"svc-vault detail {field}"
+    _assert_edges_exact(detail["edges"], _incident_edges("qa-security", hidden), m3["checkout"], "svc-vault detail")
+    graph_path, graph_params = probes(hidden)["graph"]
+    response = client.get(graph_path, headers=security, params=graph_params)
+    assert response.status_code == 200, response.text
+    _assert_edges_exact(response.json()["edges"], _incident_edges("qa-security", hidden), m3["checkout"], "graph")
+    services_path, services_params = probes(hidden)["services"]
+    response = client.get(services_path, headers=security, params=services_params)
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["services"]] == [hidden]
+
+    # qa-dev: an allowed service next to restricted ones is 200 and omits every vault edge.
+    dev_counts = _expected_service_counts("qa-dev")["svc-orders"]
+    path, _ = probes(visible)["detail"]
+    response = client.get(path, headers=dev)
+    assert response.status_code == 200, response.text
+    _assert_no_vault(response.text, "qa-dev svc-orders detail")
+    detail = response.json()
+    assert detail["id"] == visible and detail["repository"] == "svc-orders"
+    for field, value in dev_counts.items():
+        assert detail[field] == value, f"svc-orders detail {field}"
+    _assert_edges_exact(detail["edges"], _incident_edges("qa-dev", visible), m3["checkout"], "svc-orders detail")
+    graph_path, graph_params = probes(visible)["graph"]
+    response = client.get(graph_path, headers=dev, params=graph_params)
+    assert response.status_code == 200, response.text
+    _assert_no_vault(response.text, "qa-dev graph?service=svc-orders")
+    body = response.json()
+    _assert_edges_exact(body["edges"], _incident_edges("qa-dev", visible), m3["checkout"], "graph?service")
+    ends = {end for e in body["edges"] for end in (e["source"], e["target"])}
+    assert {n["id"] for n in body["nodes"]} == ends
+    services_path, services_params = probes(visible)["services"]
+    response = client.get(services_path, headers=dev, params=services_params)
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["services"]] == [visible]

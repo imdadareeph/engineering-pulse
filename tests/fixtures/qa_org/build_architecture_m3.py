@@ -7,6 +7,10 @@ a few extra commits on top. The extra commits give the architecture answer key
 (``expected_architecture_m3.json``) service-to-service edges, a restricted service that
 points at an allowed one and the other way around, and a Jira key shared across three repos.
 
+Service-to-service URLs use ``<repo>.fixture.invalid`` hosts, like the existing gateway URLs. The rule that
+tells a service edge from an external endpoint is: the config key ends with ``base-url`` and the first DNS
+label of the URL host equals a known repository name. ``prod.gateway.fixture.invalid`` fails both parts.
+
 All overlay dates are fixed and fall before 2026-12-01.
 
 Nothing here runs a Maven or Gradle build. ``mvnw`` and ``gradlew`` are tripwires: if anything
@@ -58,12 +62,12 @@ def _orders_env(*, payments_port: int, api_key: str) -> str:
     return (
         "orders:\n"
         "  payments:\n"
-        f"    base-url: http://svc-payments:{payments_port}\n"
+        f"    base-url: http://svc-payments.fixture.invalid:{payments_port}\n"
         f"    api-key: {api_key}\n"
         "  notify:\n"
-        "    base-url: http://svc-notify\n"
+        "    base-url: http://svc-notify.fixture.invalid\n"
         "  vault:\n"
-        "    base-url: http://svc-vault:8200\n"
+        "    base-url: http://svc-vault.fixture.invalid:8200\n"
     )
 
 
@@ -89,11 +93,15 @@ def build_architecture_m3_org(out_dir: Path) -> Path:
     _executable(payments, "gradlew", _tripwire_script("gradle"))
     _commit(payments, "2026-11-26T08:30:00Z", "add gradle wrapper")
     for env in ("dev", "staging", "prod"):
-        _append(payments, f"{RES}/application-{env}.yml", "  notify:\n    base-url: http://svc-notify\n")
+        _append(
+            payments, f"{RES}/application-{env}.yml", "  notify:\n    base-url: http://svc-notify.fixture.invalid\n"
+        )
     _commit(payments, "2026-11-26T09:30:00Z", "call notify service from payments")
 
     vault = out_dir / "svc-vault"
-    _append(vault, f"{RES}/application-prod.yml", "  payments:\n    base-url: http://svc-payments:8080\n")
+    _append(
+        vault, f"{RES}/application-prod.yml", "  payments:\n    base-url: http://svc-payments.fixture.invalid:8080\n"
+    )
     _commit(vault, "2026-11-26T10:00:00Z", "vault calls payments in prod")
     _write(vault, "NOTES.md", "# svc-vault\n\nbilling-client upgrade is planned.\n")
     _commit(vault, "2026-11-27T10:00:00Z", "ENG-201 note billing-client upgrade plan")

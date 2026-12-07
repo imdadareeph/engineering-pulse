@@ -125,21 +125,23 @@ Acceptance tests live in `tests/integration/test_m3_architecture_acceptance.py`.
 
 ### Fixture additions (`tests/fixtures/qa_org/build_architecture_m3.py`)
 The milestone 1 and 2 builder `build_fixture_org.py` is unchanged, so every older test sees the same org. The M3 builder calls it (same delete guard, `.ep-fixture-org` marker) and adds fixed-date overlay commits (2026-11-26 and 2026-11-27):
-- svc-orders: `application-dev.yml` and `application-prod.yml` with `orders.{payments,notify,vault}.base-url` (dev has a literal canary `api-key`, prod a `${...}` reference), and a `mvnw` tripwire.
-- svc-payments: `payments.notify.base-url: http://svc-notify` in dev, staging and prod, and a `gradlew` tripwire.
-- svc-vault: `vault.payments.base-url: http://svc-payments:8080` in prod, plus a commit `ENG-201 note billing-client upgrade plan` (a Jira key shared with orders and notify).
+- svc-orders: `application-dev.yml` and `application-prod.yml` with `orders.{payments,notify,vault}.base-url` (hosts like `http://svc-payments.fixture.invalid:8080`; dev has a literal canary `api-key`, prod a `${...}` reference), and a `mvnw` tripwire.
+- svc-payments: `payments.notify.base-url: http://svc-notify.fixture.invalid` in dev, staging and prod, and a `gradlew` tripwire.
+- svc-vault: `vault.payments.base-url: http://svc-payments.fixture.invalid:8080` in prod, plus a commit `ENG-201 note billing-client upgrade plan` (a Jira key shared with orders and notify).
 - Existing external endpoints (`*.gateway.fixture.invalid`, `notify.endpoint`) must not become service edges.
+- **Service-name rule (explicit).** A `CALLS_SERVICE` edge needs both: the config key ends with `base-url`, and the first DNS label of the URL host equals a known repository name (`svc-payments.fixture.invalid:8080` becomes `svc-payments`). `https://prod.gateway.fixture.invalid` fails both (key `endpoint`, first label `prod`), so it stays external.
 
 ### Proposed contracts
 | Item | Proposal |
 | --- | --- |
 | Ingest | `engineering_pulse.ingestion.architecture.record_architecture(session, *, organization_id, project_id, data_dir)`: reads the git mirrors under `data_dir` statically |
 | Query | `engineering_pulse.analyzers.architecture.build_service_map(session, *, principal_id) -> dict`: the access-filtered map, same JSON as the graph endpoint |
-| API | `GET /api/v1/architecture/services`, `GET /api/v1/architecture/graph`, `GET /api/v1/architecture/export?format=json` (the test lists `EXPORT_FORMATS`; add `backstage` or `structurizr` there and every leak test covers it) |
+| API | `GET /api/v1/architecture/services`, `GET /api/v1/architecture/services/{service_id}` (id like `service:svc-orders`; the item fields plus `edges`), `GET /api/v1/architecture/graph`, `?service=<id>` on graph and services (graph: edges touching the service and their end nodes; services: that one service), `GET /api/v1/architecture/export?format=json` (the test lists `EXPORT_FORMATS`; add `backstage` or `structurizr` there and every leak test covers it) |
 | Node | `{"id": "service:<repo>" or "library:<group>:<artifact>", "kind": "service"/"library", "name", "attributes"}` |
 | Edge kinds | `DEPENDS_ON_LIBRARY` (service to library, pom or gradle, `attributes.version`), `CALLS_SERVICE` (service to service from a `*base-url` config value whose host is a known service; one edge per pair, `environments` lists every env), `CO_CHANGED_WITH` (two services whose commits share a Jira key; source < target; `attributes.shared_jira_keys`, `attributes.weight`) |
 | Edge | `{"id", "kind", "source", "target", "environments", "attributes", "evidence"}` |
 | Evidence | `{"type": "file", "repo", "path", "line"[, "environment"]}` or `{"type": "commit", "repo", "sha"}` (the test matches the sha by prefix, at least 7 characters) |
+| Hidden = missing | A service the caller cannot see answers exactly like one that does not exist: 404, same body and headers, and the body never echoes the id. Never 403 |
 | Counts | `{"counts": {"services", "libraries", "edges"}}` on the graph, and per service `library_count`, `outbound_count`, `inbound_count`, `co_change_count` on `/services`, all computed from what the caller can see |
 
 The answer key is a proposal. Builder may rename names or reshape fields in one place; the semantics (which edges exist per principal, evidence, counts, no build, no leak) are the acceptance criteria.
@@ -169,8 +171,10 @@ The answer key is a proposal. Builder may rename names or reshape fields in one 
 | No build subprocess (only `git` may spawn) and tripwires never run | `test_architecture_ingestion_runs_no_build_subprocess` |
 | API as qa-dev: non-empty, leak-free, correct counts, every export format | `test_api_qa_dev_architecture_is_non_empty_and_leak_free` |
 | API as qa-security includes the restricted service | `test_api_qa_security_architecture_includes_restricted_service` |
-| API needs a session token; forged header and unknown export format refused | `test_api_requires_a_session_token` |
+| API needs a session token: no token, forged principal header, garbage bearer, a leaked SHA-256 hash of a valid token (and every 64-hex value in `session-tokens.json`) all 401 with no map content, on services, graph, export and detail; unknown export format refused | `test_api_requires_a_session_token` |
+| Hidden service is 404, same as a missing id (detail, `graph?service=`, `services?service=`); qa-security gets 200 for svc-vault; qa-dev gets 200 for svc-orders without vault edges | `test_api_hidden_service_is_404_and_indistinguishable_from_missing` |
+| The no-build guard itself blocks every route: `Popen`/`run`/shell, `os.system`/`popen`, all `os.exec*`, all `os.spawn*` and `posix_spawn*`, `os.fork`/`forkpty` (identity), `pty.spawn`/`fork`, asyncio `create_subprocess_exec`/`shell` and the loop's `subprocess_exec`/`shell`; git still runs (runs today, no xfail) | `test_spawn_guard_blocks_every_route_and_allows_git` |
 
-The three tests marked "runs today" are the only ones without an xfail marker. They check the answer key and fixture builder, need only git (no database), and import no new engine module.
+The four tests marked "runs today" are the only ones without an xfail marker. They check the answer key, the fixture builder and the spawn guard, need only git (no database), and import no new engine module. Their paths come from `__file__`, not from the engine's settings. Evidence on every edge is an exact set match: missing, extra and duplicate items all fail.
 
-How QA checked the tests themselves: a throwaway reference implementation of the contract (not committed) made all 17 pass, and three mutations (edges to restricted nodes leaked, a `gradlew` run during ingestion, the canary in an edge attribute) each failed the matching tests.
+How QA checked the tests themselves: a throwaway reference implementation of the contract (not committed) makes all 19 pass. Mutations that each fail the matching test: edges to restricted nodes leaked, 403 instead of 404 for a hidden service, a leaked token hash accepted as a bearer, `gradlew` started through asyncio, `os.spawnv`, `pty.spawn` and `loop.subprocess_shell`, the canary in an edge attribute, and one extra evidence item on an edge.

@@ -19,6 +19,7 @@
   "https://old.notify.fixture.invalid"
  ],
  "ignored_config_urls_reason": "Hosts that are not a known service are external endpoints and must not become service nodes or CALLS_SERVICE edges.",
+ "service_name_rule": "A CALLS_SERVICE edge needs both: the config key ends with base-url, and the first DNS label of the URL host equals a known repository name (svc-payments.fixture.invalid:8080 -> svc-payments). prod.gateway.fixture.invalid fails both: its key is endpoint and its first label is prod.",
  "secret_config_keys": [
   {
    "repo": "svc-orders",
@@ -306,7 +307,7 @@
      "repo": "svc-orders",
      "path": "src/main/resources/application-dev.yml",
      "line": 3,
-     "match": "http://svc-payments:8080",
+     "match": "http://svc-payments.fixture.invalid:8080",
      "environment": "dev"
     },
     {
@@ -314,7 +315,7 @@
      "repo": "svc-orders",
      "path": "src/main/resources/application-prod.yml",
      "line": 3,
-     "match": "http://svc-payments:8443",
+     "match": "http://svc-payments.fixture.invalid:8443",
      "environment": "prod"
     }
    ],
@@ -338,7 +339,7 @@
      "repo": "svc-orders",
      "path": "src/main/resources/application-dev.yml",
      "line": 6,
-     "match": "http://svc-notify",
+     "match": "http://svc-notify.fixture.invalid",
      "environment": "dev"
     },
     {
@@ -346,7 +347,7 @@
      "repo": "svc-orders",
      "path": "src/main/resources/application-prod.yml",
      "line": 6,
-     "match": "http://svc-notify",
+     "match": "http://svc-notify.fixture.invalid",
      "environment": "prod"
     }
    ],
@@ -369,7 +370,7 @@
      "repo": "svc-orders",
      "path": "src/main/resources/application-dev.yml",
      "line": 8,
-     "match": "http://svc-vault:8200",
+     "match": "http://svc-vault.fixture.invalid:8200",
      "environment": "dev"
     },
     {
@@ -377,7 +378,7 @@
      "repo": "svc-orders",
      "path": "src/main/resources/application-prod.yml",
      "line": 8,
-     "match": "http://svc-vault:8200",
+     "match": "http://svc-vault.fixture.invalid:8200",
      "environment": "prod"
     }
    ],
@@ -402,7 +403,7 @@
      "repo": "svc-payments",
      "path": "src/main/resources/application-dev.yml",
      "line": 11,
-     "match": "http://svc-notify",
+     "match": "http://svc-notify.fixture.invalid",
      "environment": "dev"
     },
     {
@@ -410,7 +411,7 @@
      "repo": "svc-payments",
      "path": "src/main/resources/application-staging.yml",
      "line": 13,
-     "match": "http://svc-notify",
+     "match": "http://svc-notify.fixture.invalid",
      "environment": "staging"
     },
     {
@@ -418,7 +419,7 @@
      "repo": "svc-payments",
      "path": "src/main/resources/application-prod.yml",
      "line": 9,
-     "match": "http://svc-notify",
+     "match": "http://svc-notify.fixture.invalid",
      "environment": "prod"
     }
    ],
@@ -440,7 +441,7 @@
      "repo": "svc-vault",
      "path": "src/main/resources/application-prod.yml",
      "line": 4,
-     "match": "http://svc-payments:8080",
+     "match": "http://svc-payments.fixture.invalid:8080",
      "environment": "prod"
     }
    ],
