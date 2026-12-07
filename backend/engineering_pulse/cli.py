@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -150,12 +151,22 @@ def main(argv: list[str] | None = None) -> None:
             visible_pages=scope["pages"],
         )
     out = Path(settings.data_dir) / "reports" / filename
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    _write_report(out, report)
     if args.command == "drift":
         _print_drift(report)
     else:
         _print_briefing(report)
+
+
+def _write_report(path: Path, report: dict[str, Any]) -> None:
+    """Write a report so only the local user can read the file or its folder."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
+        handle.write("\n")
+    os.chmod(path, 0o600)
 
 
 if __name__ == "__main__":

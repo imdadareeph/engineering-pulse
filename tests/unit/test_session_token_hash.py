@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -55,3 +56,28 @@ def test_legacy_raw_token_file_is_rewritten_as_a_hash(tmp_path: Path, monkeypatc
     rewritten = path.read_text(encoding="utf-8")
     assert "legacy-token-value" not in rewritten
     assert issue_session_token("dev") == "legacy-token-value"
+
+
+def test_concurrent_issues_keep_every_principal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PULSE_DATA_DIR", str(tmp_path))
+    names = [f"principal-{index}" for index in range(8)]
+    barrier = threading.Barrier(len(names))
+    errors: list[BaseException] = []
+
+    def issue(name: str) -> None:
+        try:
+            barrier.wait()
+            issue_session_token(name)
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=issue, args=(name,)) for name in names]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors
+    payload = json.loads((tmp_path / "session-tokens.json").read_text(encoding="utf-8"))
+    assert set(payload["by_principal"]) == set(names)
+    leftovers = [path.name for path in tmp_path.iterdir() if path.name.startswith(".session-tokens.json.")]
+    assert leftovers == [".session-tokens.json.lock"]

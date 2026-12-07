@@ -21,7 +21,7 @@ from engineering_pulse.models import Finding, FindingEvidence, FindingObservatio
 from engineering_pulse.scoring import CONFIDENCE_PARSED_DEPENDENCY, score_change
 from engineering_pulse.util import finding_fingerprint
 
-_PAIR = re.compile(r"([A-Za-z][\w.-]*)=([0-9][\w.+-]*)")
+_PAIR = re.compile(r"([A-Za-z][\w.-]*)=([0-9][\w+-]*(?:\.[\w+-]+)*)")
 _INCONSISTENT = FindingType.DEPENDENCY_VERSION_INCONSISTENT.value
 
 
