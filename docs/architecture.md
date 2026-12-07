@@ -20,7 +20,7 @@ config files ┘                     ▼                              ├─ Age
 | Graph | `graph_edges` plus recursive CTEs. Apache AGE is not used. The walks in this milestone are bounded neighbor walks, and a second query language is not worth the extension yet. |
 | Vectors | `embeddings vector(384)` behind `PgVectorStore`. Nothing is embedded in the demo path. |
 | Neo4j / Qdrant | `Neo4jGraphStore` and `QdrantVectorStore` raise `NotImplementedError`. |
-| LLM | `PULSE_LLM_PROVIDER=stub` (default) or `ollama`. Ollama is not in Compose. Default model `Qwen4-35B-A3B`. |
+| LLM | `PULSE_LLM_PROVIDER=stub` (default in Make and CI) or `ollama` (local default model `Qwen4-35B-A3B`). Cloud providers `anthropic`, `openai`, `gemini`, and `openai_compatible` stay off unless `PULSE_ALLOW_REMOTE_LLM=true`. `claude_cli` uses a logged-in local `claude` binary with tools disabled. Embeddings stay on Ollama (`PULSE_EMBED_PROVIDER` / `PULSE_EMBED_MODEL`). |
 | Scheduler | APScheduler intervals from `PULSE_SYNC_INTERVAL_MINUTES` (60) and `PULSE_ACL_RESYNC_HOURS` (6). The API does not start the scheduler unless `PULSE_ENABLE_SCHEDULER=true`. |
 | Agent | `skill/engineering-pulse/SKILL.md` calls the REST API. `python -m engineering_pulse.mcp_server` speaks MCP over stdio with list, read, and search tools only. |
 

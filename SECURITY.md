@@ -78,7 +78,7 @@ Legend: **Enforced** means code or CI on `main` does it. **Policy** means an ope
 
 - **Policy.** FileVault is on. It covers the Docker volume, the Git mirrors, `data/` and backups on the disk. Optionally add an encrypted APFS volume or `pgcrypto` columns for residual sensitive fields.
 - **Enforced.** Tokens are not stored in Postgres. Only the session-token file (3.2) is a plain-text store, mode `0600`.
-- **Policy.** No source content is sent to a hosted LLM API.
+- **Policy.** No source content is sent to a hosted LLM API unless `PULSE_ALLOW_REMOTE_LLM=true` and `PULSE_LLM_PROVIDER` names that provider. See [deploy/README.md](deploy/README.md) for what can leave the machine.
 
 ### 3.4 Prompt injection
 
@@ -95,7 +95,8 @@ Legend: **Enforced** means code or CI on `main` does it. **Policy** means an ope
 
 ### 3.6 Network exfiltration
 
-- **Enforced.** Ollama's default base URL is `http://127.0.0.1:11434`. Postgres and the dashboard publish only on `127.0.0.1`.
+- **Enforced.** Ollama's default base URL is `http://127.0.0.1:11434`. Postgres and the dashboard publish only on `127.0.0.1`. Cloud model hosts are an allowlist (`api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, `api.x.ai`, `api.groq.com`, and loopback for a local OpenAI-compatible server). Any other host is refused.
+- **Enforced.** A cloud provider does nothing until it is selected and `PULSE_ALLOW_REMOTE_LLM=true`. The prompt is redacted and stripped of restricted-repo markers first. The audit log stores provider, model, requester, timestamp, and a SHA-256 of the payload, not the payload.
 - **Policy.** Egress allowlist (pf and/or LuLu) limited to the configured source API hosts, with outbound calls logged. See [deploy/README.md](deploy/README.md). This is host configuration, not code.
 
 ### 3.7 Hostile Git content

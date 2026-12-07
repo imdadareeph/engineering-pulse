@@ -23,7 +23,11 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default=REPO_ROOT / "data")
     llm_provider: str = "stub"
     llm_model: str = "Qwen4-35B-A3B"
+    llm_base_url: str = ""
     ollama_base_url: str = "http://127.0.0.1:11434"
+    allow_remote_llm: bool = False
+    embed_provider: str = "ollama"
+    embed_model: str = "nomic-embed-text"
     sync_interval_minutes: int = 60
     acl_resync_hours: int = 6
     api_host: str = "127.0.0.1"

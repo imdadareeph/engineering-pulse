@@ -12,7 +12,6 @@ from typing import Any
 import httpx
 
 from engineering_pulse.llm.facts import deterministic_summary
-from engineering_pulse.llm.stub import StubModel
 
 
 class OllamaModel:
@@ -51,14 +50,19 @@ class OllamaModel:
             )
         return content
 
+    def embed(self, text: str) -> list[float]:
+        payload = {"model": self.model_name, "input": text}
+        self.last_payload = payload
+        response = self._client.post("/api/embed", json=payload)
+        response.raise_for_status()
+        vectors = response.json().get("embeddings") or []
+        if not vectors:
+            return []
+        return [float(value) for value in vectors[0]]
 
-def build_model(
-    provider: str,
-    model_name: str,
-    base_url: str,
-) -> StubModel | OllamaModel:
-    if provider == "stub":
-        return StubModel()
-    if provider == "ollama":
-        return OllamaModel(model_name=model_name, base_url=base_url)
-    raise ValueError(f"unsupported LLM provider {provider}")
+
+def build_model(provider: str, model_name: str, base_url: str, **kwargs: Any) -> Any:
+    """Registry entry point. stub and ollama keep the previous call shape."""
+    from engineering_pulse.llm.registry import build_model as build
+
+    return build(provider, model_name, base_url, **kwargs)

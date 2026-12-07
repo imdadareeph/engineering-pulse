@@ -403,7 +403,15 @@ def generate_report(
         )
     else:
         settings = get_settings()
-        model = build_model(settings.llm_provider, settings.llm_model, settings.ollama_base_url)
+        base_url = settings.llm_base_url or settings.ollama_base_url
+        model = build_model(
+            settings.llm_provider,
+            settings.llm_model,
+            base_url,
+            allow_remote=settings.allow_remote_llm,
+            principal_id=principal.id,
+            session=session,
+        )
         report = generate_change_radar(
             session,
             principal_id=principal.id,

@@ -114,7 +114,6 @@ def main(argv: list[str] | None = None) -> None:
 
     issue_session_token(args.principal)
     start, end, label = resolve_window(days=args.days, window=args.window)
-    model = build_model(settings.llm_provider, settings.llm_model, settings.ollama_base_url)
     with session_scope(settings) as session:
         principal = principal_by_external_id(session, args.principal)
         if principal is None:
@@ -141,6 +140,15 @@ def main(argv: list[str] | None = None) -> None:
             report = generate_drift(session, **common)
             filename = "drift.json"
         else:
+            base_url = settings.llm_base_url or settings.ollama_base_url
+            model = build_model(
+                settings.llm_provider,
+                settings.llm_model,
+                base_url,
+                allow_remote=settings.allow_remote_llm,
+                principal_id=principal.id,
+                session=session,
+            )
             report = generate_change_radar(session, model=model, **common)
             filename = "latest.json"
         scope = load_caller_scope(session, principal.id)
