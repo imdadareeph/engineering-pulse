@@ -1,0 +1,34 @@
+organization:
+  slug: qa-org
+  name: QA Fixture Organization
+project:
+  slug: platform
+  name: Platform
+jira_project_keys: [ENG, SEC]
+repositories:
+  - name: svc-orders
+    service_tier: standard
+  - name: svc-payments
+    service_tier: standard
+  - name: svc-notify
+    service_tier: standard
+  - name: svc-legacy
+    service_tier: standard
+git_access_manifest: tests/fixtures/qa_org/git-access.yaml
+jira_fixture: tests/fixtures/qa_org/mock_jira.json
+confluence_fixture: tests/fixtures/qa_org/mock_confluence.json
+jira:
+  deployment: cloud
+  base_url: https://qa.fixture.invalid
+  keyring_item: qa-jira-token
+confluence:
+  deployment: cloud
+  base_url: https://qa.fixture.invalid/wiki
+  keyring_item: qa-confluence-token
+principals:
+  - external_id: qa-dev
+    display_name: QA Developer
+    role: developer
+  - external_id: qa-security
+    display_name: QA Security
+    role: developer
