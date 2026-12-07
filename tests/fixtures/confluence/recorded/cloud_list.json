@@ -1,0 +1,15 @@
+{
+  "results": [
+    {
+      "id": "55",
+      "title": "Cloud page",
+      "space": {"key": "ARCH"},
+      "version": {"number": 2, "when": "2026-12-01T00:00:00.000Z"},
+      "body": {"storage": {"value": "<p>Hello cloud</p>"}}
+    }
+  ],
+  "start": 0,
+  "limit": 25,
+  "size": 1,
+  "total": 1
+}

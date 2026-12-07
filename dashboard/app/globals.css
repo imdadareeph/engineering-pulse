@@ -1,0 +1,41 @@
+:root {
+  color-scheme: dark;
+  background: #0c1117;
+  color: #e7eef8;
+  font-family: "Segoe UI", sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+}
+
+a {
+  color: #8eb6ff;
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin-bottom: 0.2rem;
+}
+
+.muted {
+  color: #93a0b5;
+}
+
+.card {
+  border: 1px solid #243044;
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-top: 16px;
+  background: #121923;
+}
+
+.critical {
+  color: #ff8b8b;
+}

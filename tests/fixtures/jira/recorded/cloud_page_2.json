@@ -1,0 +1,17 @@
+{
+  "issues": [
+    {
+      "key": "ENG-2",
+      "id": "2",
+      "fields": {
+        "summary": "Second",
+        "description": "Plain description",
+        "status": {"name": "Done"},
+        "issuetype": {"name": "Bug"},
+        "project": {"key": "ENG"},
+        "updated": "2026-12-02T00:00:00.000+0000"
+      }
+    }
+  ],
+  "isLast": true
+}

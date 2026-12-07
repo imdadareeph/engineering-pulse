@@ -1,0 +1,23 @@
+{
+  "issues": [
+    {
+      "key": "ENG-1",
+      "id": "1",
+      "fields": {
+        "summary": "First",
+        "description": {
+          "type": "doc",
+          "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Cloud description"}]}
+          ]
+        },
+        "status": {"name": "Open"},
+        "issuetype": {"name": "Story"},
+        "project": {"key": "ENG"},
+        "updated": "2026-12-01T00:00:00.000+0000"
+      }
+    }
+  ],
+  "nextPageToken": "page-2",
+  "isLast": false
+}

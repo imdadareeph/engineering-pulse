@@ -1,0 +1,6 @@
+repository: payments-service
+groups:
+  engineering:
+    members: [demo-user, security-user]
+  payments-devs:
+    members: [demo-user, payments-user]

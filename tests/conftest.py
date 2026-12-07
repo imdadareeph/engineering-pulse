@@ -1,0 +1,58 @@
+"""Shared fixtures. The keychain is in-memory so tests never touch the OS keychain."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from collections.abc import Iterator
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+os.environ.setdefault("PULSE_LLM_PROVIDER", "stub")
+os.environ.setdefault("PULSE_KEYRING", "memory")
+
+from engineering_pulse.db import session_scope, truncate_application_tables  # noqa: E402
+from engineering_pulse.demo.run import ensure_roles  # noqa: E402
+from engineering_pulse.security.keychain import (  # noqa: E402
+    CONFIG_SALT_ITEM,
+    configure_keyring,
+    get_secret,
+    set_secret,
+)
+from engineering_pulse.settings import REPO_ROOT, get_settings  # noqa: E402
+
+configure_keyring("memory")
+if get_secret(CONFIG_SALT_ITEM) is None:
+    set_secret(CONFIG_SALT_ITEM, "0123456789abcdef0123456789abcdef")
+
+
+def _database_available() -> bool:
+    try:
+        engine = create_engine(get_settings().database_url, pool_pre_ping=True)
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        engine.dispose()
+        return True
+    except Exception:
+        return False
+
+
+@pytest.fixture(scope="session")
+def migrated() -> None:
+    if not _database_available():
+        if os.environ.get("REQUIRE_DB") == "1":
+            pytest.fail("PostgreSQL is required but not reachable")
+        pytest.skip("PostgreSQL is not available")
+    subprocess.check_call([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=REPO_ROOT)
+
+
+@pytest.fixture
+def session(migrated: None) -> Iterator[Session]:
+    with session_scope() as setup:
+        truncate_application_tables(setup)
+        ensure_roles(setup)
+    with session_scope() as current:
+        yield current

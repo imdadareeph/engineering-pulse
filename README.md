@@ -1,2 +1,54 @@
-# engineering-pulse
-Local-first engineering intelligence engine: Git, Jira, Confluence and config change radar
+# Engineering Pulse
+
+Local-first engineering intelligence. Milestone 1 is the platform foundation and Change Radar: what changed across a Git mirror, Jira, Confluence, and application configuration, with evidence and access control.
+
+Ollama runs on the host so a Mac can use the Metal GPU. Docker Compose runs PostgreSQL with pgvector. The default model name is `Qwen4-35B-A3B` and is configurable. The demo briefing uses a deterministic stub so it runs without a model.
+
+## Quick start
+
+```bash
+python3 -m pip install -e ".[dev]"
+make up          # Postgres + pgvector
+make ingest-demo
+make radar
+```
+
+`make radar` prints a Change Radar briefing for the last 30 days and writes `data/reports/latest.json`.
+
+Source tokens are not configuration. Store each one in the OS keychain under the service name `engineering-pulse`:
+
+```bash
+keyring set engineering-pulse jira-eng-token
+keyring set engineering-pulse confluence-arch-token
+```
+
+On a machine without a keyring daemon, `PULSE_KEYRING=memory` keeps secrets in the process only. Do not put tokens in `.env` or YAML.
+
+The API listens on `127.0.0.1:8080`. Send `X-Pulse-Principal` with the caller's external id. The stdio MCP adapter is `python -m engineering_pulse.mcp_server` and does not open a port.
+
+```bash
+make api
+make worker   # scheduled sync and access-list resync
+```
+
+The optional dashboard is `dashboard/` (Next.js). It is not part of `make up`.
+
+```bash
+cd dashboard && npm install && npm run dev
+```
+
+## Layout
+
+- `backend/engineering_pulse/` — FastAPI modular monolith, connectors, Change Radar, security controls
+- `skill/engineering-pulse/SKILL.md` — `/engineering-pulse` agent skill
+- `tests/fixtures/` — recorded payloads and the demo organization. Extend this tree for new fixtures.
+- `deploy/` — reserved for deployment units and the gitleaks pre-commit installer
+- `docs/` — architecture, data model, and security notes in `docs/architecture.md`
+
+## Tests
+
+```bash
+make test
+```
+
+GitHub Actions runs Ruff, mypy, pytest against Postgres with pgvector, and gitleaks. Fixture canaries are allowlisted in `.gitleaks.toml` because they exist only to prove redaction.
