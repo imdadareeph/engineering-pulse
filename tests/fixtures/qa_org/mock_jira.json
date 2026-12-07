@@ -73,6 +73,30 @@
           ]
         }
       }
+    },
+    {
+      "key": "ENG-201",
+      "id": "10201",
+      "fields": {
+        "summary": "Upgrade billing-client to 1.2.0",
+        "description": "Roll billing-client 1.2.0 out to svc-orders and svc-notify.",
+        "issuetype": {"name": "Story"},
+        "status": {"name": "Done"},
+        "project": {"key": "ENG"},
+        "updated": "2026-11-24T12:00:00Z"
+      }
+    },
+    {
+      "key": "ENG-202",
+      "id": "10202",
+      "fields": {
+        "summary": "Raise prod payment retry attempts",
+        "description": "Prod retry attempts 3 to 5.",
+        "issuetype": {"name": "Story"},
+        "status": {"name": "Done"},
+        "project": {"key": "ENG"},
+        "updated": "2026-11-12T12:00:00Z"
+      }
     }
   ]
 }
