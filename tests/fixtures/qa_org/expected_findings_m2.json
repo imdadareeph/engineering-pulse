@@ -1,7 +1,7 @@
 {
  "as_of": "2026-12-01T00:00:00Z",
  "window_days": 30,
- "note": "Proposed contracts for milestone 2. Finding type names are mapped in tests/integration/test_m2_drift_acceptance.py (TYPES). 'DEPENDENCY_UPGRADE_MISSED' is Builder's name; DEPENDENCY_VERSION_INCONSISTENT is the milestone 1 name for the same situation, still an open naming question.",
+ "note": "Proposed contracts for milestone 2. type_key values map to finding types in TYPES at the top of tests/integration/test_m2_drift_acceptance.py: dependency_drift=DEPENDENCY_VERSION_INCONSISTENT, upgrade_missed=DEPENDENCY_UPGRADE_MISSED, config_key_missing_in_env=CONFIG_KEY_MISSING_IN_ENV, config_drift_unticketed=CONFIG_DRIFT_UNTICKETED.",
  "dependency_drift": [
   {
    "type_key": "dependency_drift",
@@ -97,5 +97,22 @@
   "EPCANARY-<token from canary_token.txt>",
   "PAYMENTS_CLIENT_SECRET_*",
   "*.gateway.fixture.invalid host values in findings"
+ ],
+ "upgrade_missed": [
+  {
+   "type_key": "upgrade_missed",
+   "library": "com.acme:billing-client",
+   "jira": "ENG-201",
+   "upgraded": {
+    "svc-orders": "1.2.0",
+    "svc-notify": "1.2.0"
+   },
+   "left_behind": {
+    "svc-payments": "1.1.0"
+   },
+   "not_flagged": [
+    "svc-vault"
+   ]
+  }
  ]
 }
