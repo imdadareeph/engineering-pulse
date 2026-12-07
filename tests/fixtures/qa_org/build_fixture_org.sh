@@ -5,4 +5,4 @@
 # The Python builder reads that file; this script does not inline the token.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
-exec python3 "$DIR/build_fixture_org.py" "${1:-./.fixture-org}"
+exec python3 "$DIR/build_fixture_org.py" "${1:?usage: build_fixture_org.sh <output_dir> (e.g. /tmp/ep-fixture-org)}"

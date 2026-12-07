@@ -140,7 +140,9 @@ def _git(repo: Path, args: list[str], *, when: str | None = None) -> None:
 
 
 def main() -> None:
-    destination = Path(sys.argv[1] if len(sys.argv) > 1 else "./.fixture-org")
+    if len(sys.argv) != 2:
+        sys.exit("usage: build_fixture_org.py <output_dir>  (e.g. /tmp/ep-fixture-org; never the repo root)")
+    destination = Path(sys.argv[1])
     build_fixture_org(destination)
     print(f"Fixture org built in {destination}")
 
