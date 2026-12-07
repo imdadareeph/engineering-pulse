@@ -1,0 +1,44 @@
+organization:
+  slug: demo
+  name: Demo Organization
+project:
+  slug: payments
+  name: Payments
+jira_project_keys: [ENG]
+repositories:
+  - name: payments-service
+    service_tier: standard
+    kind: payments
+  - name: ledger-service
+    service_tier: standard
+    kind: ledger
+git_access_manifest: tests/fixtures/access/payments-service.yaml
+jira_fixture: tests/fixtures/jira/issues.json
+confluence_fixture: tests/fixtures/confluence/pages.json
+jira:
+  deployment: cloud
+  base_url: https://example.atlassian.net
+  keyring_item: jira-eng-token
+confluence:
+  deployment: cloud
+  base_url: https://example.atlassian.net/wiki
+  keyring_item: confluence-arch-token
+principals:
+  - external_id: demo-user
+    display_name: Demo User
+    role: developer
+  - external_id: security-user
+    display_name: Security User
+    role: architect
+  - external_id: payments-user
+    display_name: Payments User
+    role: developer
+  - external_id: intern-user
+    display_name: Intern User
+    role: developer
+  - external_id: admin-user
+    display_name: Admin User
+    role: administrator
+  - external_id: auditor-user
+    display_name: Auditor User
+    role: auditor

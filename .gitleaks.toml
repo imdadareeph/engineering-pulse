@@ -1,0 +1,16 @@
+title = "engineering-pulse gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "engineering-pulse-canary"
+description = "Engineering Pulse canary token. Not a cloud-provider key."
+regex = '''EPCANARY-[A-Za-z0-9]{20,}'''
+keywords = ["EPCANARY"]
+
+[allowlist]
+description = "Planted canaries live only under tests/fixtures/. The same token anywhere else fails this scan."
+paths = [
+    '''(^|/)tests/fixtures/''',
+]

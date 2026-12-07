@@ -1,0 +1,8 @@
+policies:
+  - id: secret_in_history_requires_rotation
+    applies_to: secret_exposure
+    minimum_severity: critical
+    rationale: A secret committed to git history is compromised even after the line is deleted.
+  - id: read_only_sources
+    applies_to: connectors
+    rule: Refuse every write method against Git, Jira, and Confluence.

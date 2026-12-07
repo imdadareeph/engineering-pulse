@@ -1,0 +1,35 @@
+# Impact = 0.30*B + 0.25*D + 0.20*S + 0.15*R + 0.10*O
+# B blast radius, D dependency criticality, S service criticality,
+# R operational relevance, O organizational reach. Inputs are 0-100.
+# Risk = Impact * (Confidence / 100)
+weights:
+  blast_radius: 0.30
+  dependency_criticality: 0.25
+  service_criticality: 0.20
+  operational_relevance: 0.15
+  organizational_reach: 0.10
+blast_radius:
+  points_per_repository: 10
+  points_per_service: 15
+dependency_criticality:
+  patch: 40
+  minor: 70
+  major: 100
+  removed: 100
+  added: 50
+service_criticality:
+  critical: 90
+  standard: 50
+  library: 30
+operational_relevance:
+  config_runtime: 80
+  api_contract: 60
+  code: 40
+  docs: 20
+organizational_reach:
+  points_per_team: 20
+severity:
+  critical: 80
+  high: 60
+  medium: 35
+secret_policy: secret_in_history_requires_rotation

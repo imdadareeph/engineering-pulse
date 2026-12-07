@@ -1,0 +1,105 @@
+"""Command line entry points for ingest and Change Radar."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+from engineering_pulse.analyzers.change_radar import generate_change_radar
+from engineering_pulse.db import session_scope
+from engineering_pulse.demo.run import ingest_demo
+from engineering_pulse.llm.ollama import build_model
+from engineering_pulse.security.authz import principal_by_external_id
+from engineering_pulse.security.keychain import configure_keyring
+from engineering_pulse.security.logging import install_redacting_logs
+from engineering_pulse.settings import get_settings
+from engineering_pulse.util import resolve_window
+
+
+def _print_briefing(report: dict[str, Any]) -> None:
+    window = report["window"]
+    print(f"Change Radar — {window['label']}")
+    print(f"Window: {window['start']} .. {window['end']}")
+    print(f"Principal: {report['principal']}")
+    print()
+    print(report["summary"])
+    print()
+    print("Repository activity:")
+    for row in report["repository_activity"]:
+        print(f"- {row['repository']}: {row['commits']} commits")
+    print()
+    print("Jira correlation:")
+    links = report["jira_correlation"]
+    if not links:
+        print("- none")
+    for link in links:
+        pull = f" via {link['pull_request']}" if link.get("pull_request") else ""
+        print(f"- {link['jira_key']} <- {str(link['revision'])[:12]}{pull}")
+    print()
+    print("Configuration:")
+    for change in report["configuration_changes"]:
+        print(f"- {change['path']} {change['key_path']} {change['change_type']}")
+    print()
+    print("Secret exposure:")
+    secrets = report["secret_exposure"]
+    if not secrets:
+        print("- none")
+    for finding in secrets:
+        print(f"- {finding['severity']}: {finding['title']}")
+    print()
+    print(f"Report id: {report['report_id']}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    install_redacting_logs()
+    settings = get_settings()
+    configure_keyring(settings.keyring_backend)
+    parser = argparse.ArgumentParser(prog="engineering-pulse")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("ingest-demo")
+    radar = sub.add_parser("radar")
+    radar.add_argument("--days", type=int, default=30)
+    radar.add_argument("--window", default=None)
+    radar.add_argument("--principal", default="demo-user")
+    args = parser.parse_args(argv)
+
+    if args.command == "ingest-demo":
+        with session_scope(settings) as session:
+            result = ingest_demo(session, settings=settings)
+        print(json.dumps(result, indent=2))
+        return
+
+    start, end, label = resolve_window(days=args.days, window=args.window)
+    model = build_model(settings.llm_provider, settings.llm_model, settings.ollama_base_url)
+    with session_scope(settings) as session:
+        principal = principal_by_external_id(session, args.principal)
+        if principal is None:
+            raise SystemExit(f"unknown principal {args.principal}")
+        from sqlalchemy import select
+
+        from engineering_pulse.models import Project
+
+        project = session.scalar(select(Project).limit(1))
+        if project is None:
+            raise SystemExit("no project ingested; run ingest-demo first")
+        report = generate_change_radar(
+            session,
+            principal_id=principal.id,
+            principal_external_id=principal.external_id,
+            organization_id=project.organization_id,
+            project_id=project.id,
+            start=start,
+            end=end,
+            label=label,
+            model=model,
+        )
+    out = Path(settings.data_dir) / "reports" / "latest.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    _print_briefing(report)
+
+
+if __name__ == "__main__":
+    main()
