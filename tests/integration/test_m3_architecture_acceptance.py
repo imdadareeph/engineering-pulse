@@ -581,18 +581,24 @@ def test_m3_builder_keeps_the_delete_guard_and_tripwires(tmp_path: Path) -> None
 def test_spawn_guard_blocks_every_route_and_allows_git(monkeypatch: pytest.MonkeyPatch) -> None:
     """The no-build guard itself: each spawn route is recorded and refused, and plain git still runs.
 
-    Nothing here can start a program: blocked calls raise before anything runs, and the paths do not exist.
+    Nothing here can start a program: blocked calls raise before anything runs, and every blocked
+    command is a nonexistent absolute path under ``/nonexistent/ep-guard-probe/``. Basenames stay
+    ``gradlew``, ``mvn`` and ``gradle`` so a missing hook is still classified as a non-git build tool.
     ``os.fork`` and ``os.forkpty`` are checked by identity, never called.
     """
-    ghost = "/nonexistent-qa-guard/gradlew"
+    probe = Path("/nonexistent/ep-guard-probe")
+    ghost = str(probe / "gradlew")
+    assert not probe.exists(), "the probe directory must not exist on this machine"
+    mvn = str(probe / "mvn")
+    gradle = str(probe / "gradle")
     real_fork, real_forkpty = os.fork, os.forkpty
     loop = asyncio.new_event_loop()
     attempts: dict[str, Any] = {
         "Popen": lambda: subprocess.Popen([ghost]),
-        "run": lambda: subprocess.run(["mvn", "-v"], check=False),
-        "run shell": lambda: subprocess.run("gradle build", shell=True, check=False),
-        "os.system": lambda: os.system("gradlew build"),
-        "os.popen": lambda: os.popen("mvn -v"),
+        "run": lambda: subprocess.run([mvn, "-v"], check=False),
+        "run shell": lambda: subprocess.run(f"{gradle} build", shell=True, check=False),
+        "os.system": lambda: os.system(f"{ghost} build"),
+        "os.popen": lambda: os.popen(f"{mvn} -v"),
         "os.execl": lambda: os.execl(ghost, ghost),
         "os.execle": lambda: os.execle(ghost, ghost, {}),
         "os.execlp": lambda: os.execlp(ghost, ghost),
@@ -612,14 +618,14 @@ def test_spawn_guard_blocks_every_route_and_allows_git(monkeypatch: pytest.Monke
         "os.posix_spawn": lambda: os.posix_spawn(ghost, [ghost], {}),
         "os.posix_spawnp": lambda: os.posix_spawnp(ghost, [ghost], {}),
         "asyncio exec": lambda: asyncio.run(asyncio.create_subprocess_exec(ghost)),
-        "asyncio shell": lambda: asyncio.run(asyncio.create_subprocess_shell("gradlew build")),
+        "asyncio shell": lambda: asyncio.run(asyncio.create_subprocess_shell(f"{ghost} build")),
         "asyncio.subprocess exec": lambda: asyncio.run(asyncio.subprocess.create_subprocess_exec(ghost)),
-        "asyncio.subprocess shell": lambda: asyncio.run(asyncio.subprocess.create_subprocess_shell("mvn -v")),
+        "asyncio.subprocess shell": lambda: asyncio.run(asyncio.subprocess.create_subprocess_shell(f"{mvn} -v")),
         "loop.subprocess_exec": lambda: loop.run_until_complete(
             loop.subprocess_exec(asyncio.SubprocessProtocol, ghost)
         ),
         "loop.subprocess_shell": lambda: loop.run_until_complete(
-            loop.subprocess_shell(asyncio.SubprocessProtocol, "gradlew build")
+            loop.subprocess_shell(asyncio.SubprocessProtocol, f"{ghost} build")
         ),
         "pty.spawn": lambda: pty.spawn([ghost]),
         "pty.fork": lambda: pty.fork(),
