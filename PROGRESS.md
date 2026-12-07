@@ -1,5 +1,18 @@
 # Progress
 
+## Security review fixes
+
+On a branch after milestone 1:
+
+- Postgres and the dashboard bind to `127.0.0.1` only. Compose has no default database password. `make up` loads keychain item `db-password` (creating it once) and Compose fails closed when `PULSE_DB_PASSWORD` is missing.
+- The API requires `Authorization: Bearer` with a local session token stored in the OS keychain and a mode-0600 file. The server maps that token to a principal. `X-Pulse-Principal` cannot select or upgrade a principal. The CLI, skill, dashboard, and MCP adapter use the token.
+- Git fetches verify objects (`fetch.fsckObjects`, `transfer.fsckObjects`). `protocol.file.allow` is `user` for local paths and `never` for submodules and non-file remotes. Hooks, filters, and symlinks stay disabled.
+- Citation checks are exact ids against evidence the caller can see. Restricted keys such as `ENG-7777` and `SEC-7` are omitted from the narrative and recorded as flagged citations. Partial strings such as `EC-7` are not treated as matches.
+- The canary scan covers every persisted text or JSON column and `embeddings.embedding`.
+- The Postgres and dashboard images are pinned by version and digest. The dashboard installs from `package-lock.json` with `npm ci`.
+
+`ci.yml`, `.gitignore`, and `.gitleaks.toml` were left for the security owner's pull request.
+
 ## Milestone 1 — done
 
 The platform foundation and Change Radar run locally.

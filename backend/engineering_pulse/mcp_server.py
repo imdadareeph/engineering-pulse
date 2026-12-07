@@ -20,6 +20,7 @@ from engineering_pulse.security.acl import acl_exists_sql, scope_covers, visible
 from engineering_pulse.security.authz import AuthorizationError, principal_by_external_id, require_capability
 from engineering_pulse.security.keychain import configure_keyring
 from engineering_pulse.security.logging import install_redacting_logs
+from engineering_pulse.security.session_token import resolve_session_token
 from engineering_pulse.settings import get_settings
 
 TOOLS: list[dict[str, str]] = [
@@ -62,7 +63,9 @@ def handle(message: dict[str, Any]) -> dict[str, Any]:
 
 
 def _call(name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    external_id = os.environ.get("PULSE_PRINCIPAL", "demo-user")
+    external_id = resolve_session_token(os.environ.get("PULSE_SESSION_TOKEN", ""))
+    if external_id is None:
+        raise PermissionError("session token required")
     with session_scope() as session:
         principal = principal_by_external_id(session, external_id)
         if principal is None:

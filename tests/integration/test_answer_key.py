@@ -595,7 +595,6 @@ def _port_is_loopback(port: object) -> bool:
     return False
 
 
-@pytest.mark.xfail(strict=True, reason="security fix pending (Sentinel item 1)")
 def test_compose_binds_postgres_and_dashboard_to_loopback() -> None:
     loaded = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     services = loaded["services"]
@@ -605,7 +604,6 @@ def test_compose_binds_postgres_and_dashboard_to_loopback() -> None:
         assert all(_port_is_loopback(item) for item in published)
 
 
-@pytest.mark.xfail(strict=True, reason="security fix pending (Sentinel item 3)")
 def test_api_rejects_principal_header_without_session_token(qa: dict[str, Any]) -> None:
     """A client must not become qa-security by setting X-Pulse-Principal alone."""
     session: Session = qa["session"]
@@ -653,7 +651,6 @@ class _CitingModel:
         )
 
 
-@pytest.mark.xfail(strict=True, reason="security fix pending (Sentinel item 8)")
 def test_narrative_hides_restricted_keys_and_citations_are_exact(qa: dict[str, Any]) -> None:
     session: Session = qa["session"]
     report = _radar(session, "qa-dev", _CitingModel())

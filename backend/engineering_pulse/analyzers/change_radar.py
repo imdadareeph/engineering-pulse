@@ -18,7 +18,12 @@ from engineering_pulse.models import AnalysisRun, Evidence, Finding, JiraIssue, 
 from engineering_pulse.scoring import CONFIDENCE_DIRECT, score_change
 from engineering_pulse.security.acl import acl_exists_sql, visible_resource_keys
 from engineering_pulse.security.audit import write_audit
-from engineering_pulse.security.citations import extract_citation_ids, narrative_is_usable, validate_citations
+from engineering_pulse.security.citations import (
+    extract_citation_ids,
+    narrative_contains_hidden_id,
+    narrative_is_usable,
+    validate_citations,
+)
 from engineering_pulse.security.redactor import assert_no_secrets, secret_hits
 from engineering_pulse.util import canonical_json, finding_fingerprint, new_id, utcnow
 
@@ -121,7 +126,7 @@ def generate_change_radar(
         classifications=classifications,
         allowed_ids=allowed_ids,
     )
-    summary, narrative_source, flagged = _narrate(session, model, facts)
+    summary, narrative_source, flagged = _narrate(session, model, facts, principal_id)
     assert_no_secrets(summary, context="radar-summary")
     assert_no_secrets(canonical_json(facts), context="radar-facts")
 
@@ -373,7 +378,12 @@ def _allowed_ids(
     return unique
 
 
-def _narrate(session: Session, model: LanguageModel, facts: dict[str, Any]) -> tuple[str, str, list[str]]:
+def _narrate(
+    session: Session,
+    model: LanguageModel,
+    facts: dict[str, Any],
+    principal_id: UUID,
+) -> tuple[str, str, list[str]]:
     fallback = deterministic_summary(facts)
     try:
         raw = model.brief(facts)
@@ -382,12 +392,14 @@ def _narrate(session: Session, model: LanguageModel, facts: dict[str, Any]) -> t
     parsed = _parse_json(raw)
     flagged: list[str] = []
     if parsed is not None:
-        tokens = list(parsed.get("cited_ids") or [])
+        tokens = [str(token) for token in (parsed.get("cited_ids") or [])]
         tokens.extend(extract_citation_ids(str(parsed.get("summary") or "")))
-        checked = validate_citations(session, [str(token) for token in tokens])
+        checked = validate_citations(session, tokens, principal_id)
         flagged = [token for token in checked.dropped if not secret_hits(token)]
         candidate = str(parsed.get("summary") or "")
-        if narrative_is_usable(candidate, change_count=int(facts["commit_count"])):
+        usable = narrative_is_usable(candidate, change_count=int(facts["commit_count"]))
+        hidden = narrative_contains_hidden_id(session, principal_id, candidate)
+        if usable and not hidden:
             return candidate, model.provider, flagged
     return fallback, "deterministic_fallback", flagged
 

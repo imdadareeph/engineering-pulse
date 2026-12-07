@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -27,6 +28,7 @@ from engineering_pulse.security.authz import (
 from engineering_pulse.security.keychain import configure_keyring
 from engineering_pulse.security.logging import install_redacting_logs
 from engineering_pulse.security.redactor import secret_hits
+from engineering_pulse.security.session_token import resolve_session_token
 from engineering_pulse.settings import get_settings
 from engineering_pulse.util import resolve_window
 
@@ -34,6 +36,7 @@ install_redacting_logs()
 configure_keyring(get_settings().keyring_backend)
 
 app = FastAPI(title="Engineering Pulse", version="0.1.0")
+_bearer = HTTPBearer(auto_error=False)
 
 
 def get_session() -> Iterator[Session]:
@@ -43,11 +46,18 @@ def get_session() -> Iterator[Session]:
 
 def get_principal(
     session: Session = Depends(get_session),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     x_pulse_principal: str | None = Header(default=None),
 ) -> Any:
-    if not x_pulse_principal:
-        raise HTTPException(status_code=401, detail="X-Pulse-Principal is required")
-    principal = principal_by_external_id(session, x_pulse_principal)
+    """The bearer token selects the principal. A header cannot change that."""
+    if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        raise HTTPException(status_code=401, detail="bearer token required")
+    external_id = resolve_session_token(credentials.credentials)
+    if external_id is None:
+        raise HTTPException(status_code=401, detail="invalid session token")
+    if x_pulse_principal and x_pulse_principal != external_id:
+        raise HTTPException(status_code=403, detail="principal header does not match the session")
+    principal = principal_by_external_id(session, external_id)
     if principal is None:
         raise HTTPException(status_code=401, detail="unknown principal")
     return principal

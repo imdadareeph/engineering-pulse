@@ -24,6 +24,7 @@ from engineering_pulse.models import (
     Project,
 )
 from engineering_pulse.security.authz import principal_by_external_id
+from engineering_pulse.security.session_token import issue_session_token
 from engineering_pulse.settings import REPO_ROOT, get_settings
 from engineering_pulse.util import resolve_window, utcnow
 
@@ -127,32 +128,37 @@ def test_demo_ingest_and_change_radar(session: Session, tmp_path: Path) -> None:
     assert {item.evidence_class for item in observations} <= {"verified", "inference"}
 
 
+def _persisted_text(session: Session) -> list[str]:
+    """Every text-like column, plus the embeddings table, so later modules stay covered."""
+    columns = session.execute(
+        text(
+            """
+            SELECT table_name, column_name
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND data_type IN ('text', 'character varying', 'json', 'jsonb')
+              AND table_name <> 'alembic_version'
+            """
+        )
+    ).all()
+    chunks: list[str] = []
+    for table_name, column_name in columns:
+        if not str(table_name).replace("_", "").isalnum() or not str(column_name).replace("_", "").isalnum():
+            continue
+        rows = session.execute(text(f'SELECT coalesce("{column_name}"::text, \'\') FROM "{table_name}"')).all()
+        chunks.extend(str(row[0]) for row in rows)
+    if session.execute(text("SELECT to_regclass('public.embeddings')")).scalar():
+        rows = session.execute(text("SELECT embedding::text FROM embeddings")).all()
+        chunks.extend(str(row[0]) for row in rows)
+    return chunks
+
+
 def test_canary_secret_and_injection_do_not_leak(session: Session, tmp_path: Path) -> None:
     _ingest(session, tmp_path)
     report = _radar(session, "demo-user")
     session.commit()
-    chunks = [json.dumps(report)]
-    for row in session.execute(text("SELECT coalesce(title, '') || coalesce(redacted_excerpt, '') || metadata::text FROM evidence")).all():
-        chunks.append(row[0])
-    for row in session.execute(text("SELECT coalesce(title, '') || attributes::text FROM engineering_events")).all():
-        chunks.append(row[0])
-    for row in session.execute(text("SELECT title || description || metadata::text FROM findings")).all():
-        chunks.append(row[0])
-    for row in session.execute(text("SELECT coalesce(value_hash, '') || coalesce(previous_value_hash, '') || key_path FROM configurations")).all():
-        chunks.append(row[0])
-    for row in session.execute(text("SELECT content::text || access_scope::text FROM reports")).all():
-        chunks.append(row[0])
-    for row in session.execute(text("SELECT detail::text FROM audit_log")).all():
-        chunks.append(row[0])
-    # Sentinel item 9: embeddings are in the canary scan. An empty table passes.
-    for row in session.execute(
-        text(
-            "SELECT coalesce(content_hash, '') || coalesce(collection, '') || "
-            "coalesce(acl_resource_type, '') || coalesce(acl_resource_id, '') || "
-            "coalesce(embedding::text, '') FROM embeddings"
-        )
-    ).all():
-        chunks.append(row[0])
+    # Embeddings and every other persisted text column. An empty embeddings table passes.
+    chunks = [json.dumps(report), *_persisted_text(session)]
     for path in tmp_path.joinpath("redacted-diffs").glob("*.diff"):
         chunks.append(path.read_text(encoding="utf-8"))
     for path in tmp_path.joinpath("reports").glob("*.json"):
@@ -249,23 +255,34 @@ def test_access_control_hides_restricted_graph_and_reports(session: Session, tmp
     from engineering_pulse.api.app import app
 
     client = TestClient(app)
-    demo_response = client.get(f"/api/v1/reports/{report['report_id']}", headers={"X-Pulse-Principal": "demo-user"})
+    demo_headers = {"Authorization": f"Bearer {issue_session_token('demo-user')}"}
+    security_headers = {"Authorization": f"Bearer {issue_session_token('security-user')}"}
+    payments_headers = {"Authorization": f"Bearer {issue_session_token('payments-user')}"}
+    intern_headers = {"Authorization": f"Bearer {issue_session_token('intern-user')}"}
+    auditor_headers = {"Authorization": f"Bearer {issue_session_token('auditor-user')}"}
+    forged = client.get(
+        f"/api/v1/reports/{report['report_id']}",
+        headers={"X-Pulse-Principal": "security-user"},
+    )
+    assert forged.status_code == 401
+    spoofed = client.get(
+        f"/api/v1/reports/{report['report_id']}",
+        headers={**demo_headers, "X-Pulse-Principal": "security-user"},
+    )
+    assert spoofed.status_code == 403
+    assert "ENG-7777" not in spoofed.text
+    demo_response = client.get(f"/api/v1/reports/{report['report_id']}", headers=demo_headers)
     assert demo_response.status_code == 200
-    security_response = client.get(
-        f"/api/v1/reports/{report['report_id']}", headers={"X-Pulse-Principal": "security-user"}
-    )
+    assert "ENG-7777" not in demo_response.text
+    security_response = client.get(f"/api/v1/reports/{report['report_id']}", headers=security_headers)
     assert security_response.status_code == 200
-    payments_response = client.get(
-        f"/api/v1/reports/{report['report_id']}", headers={"X-Pulse-Principal": "payments-user"}
-    )
+    payments_response = client.get(f"/api/v1/reports/{report['report_id']}", headers=payments_headers)
     assert payments_response.status_code == 404
-    intern_response = client.get(
-        f"/api/v1/reports/{report['report_id']}", headers={"X-Pulse-Principal": "intern-user"}
-    )
+    intern_response = client.get(f"/api/v1/reports/{report['report_id']}", headers=intern_headers)
     assert intern_response.status_code == 404
-    denied = client.get("/api/v1/audit", headers={"X-Pulse-Principal": "demo-user"})
+    denied = client.get("/api/v1/audit", headers=demo_headers)
     assert denied.status_code == 403
-    allowed = client.get("/api/v1/audit", headers={"X-Pulse-Principal": "auditor-user"})
+    allowed = client.get("/api/v1/audit", headers=auditor_headers)
     assert allowed.status_code == 200
     assert session.scalar(select(AuditLog).limit(1)) is not None
     _ = payments, intern
@@ -283,6 +300,30 @@ def test_append_only_triggers(session: Session, tmp_path: Path) -> None:
         session.execute(text("DELETE FROM audit_log"))
         session.flush()
     session.rollback()
+
+
+def test_restricted_jira_id_is_absent_from_unauthorized_narrative(session: Session, tmp_path: Path) -> None:
+    _ingest(session, tmp_path)
+    session.commit()
+
+    class CitesRestricted:
+        provider = "naughty"
+        model_name = "naughty"
+
+        def brief(self, facts: dict[str, object]) -> str:
+            del facts
+            return json.dumps(
+                {
+                    "summary": "Investigate ENG-7777 before doing anything else.",
+                    "highlights": [],
+                    "cited_ids": ["ENG-7777"],
+                }
+            )
+
+    report = _radar(session, "demo-user", CitesRestricted())  # type: ignore[arg-type]
+    assert "ENG-7777" not in str(report["summary"])
+    assert report["narrative_source"] == "deterministic_fallback"
+    assert "ENG-7777" in report["flagged_citations"]
 
 
 def test_injected_model_output_does_not_change_the_briefing(session: Session, tmp_path: Path) -> None:

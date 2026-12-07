@@ -34,9 +34,11 @@ _memory: MemoryKeyring | None = None
 
 def configure_keyring(backend: str = "auto") -> None:
     global _memory
-    if backend == "memory":
+    if backend != "memory":
+        return
+    if _memory is None:
         _memory = MemoryKeyring()
-        keyring.set_keyring(_memory)
+    keyring.set_keyring(_memory)
 
 
 def get_secret(item: str) -> str | None:
@@ -60,6 +62,19 @@ def require_secret(item: str) -> str:
             "Store the read-only source token with the OS keychain; do not put it in a config file."
         )
     return secret
+
+
+DB_PASSWORD_ITEM = "db-password"
+
+
+def get_or_create_db_password() -> str:
+    """Database password from the keychain. Created once. Never a hardcoded default."""
+    existing = get_secret(DB_PASSWORD_ITEM)
+    if existing:
+        return existing
+    generated = secrets.token_urlsafe(24)
+    set_secret(DB_PASSWORD_ITEM, generated)
+    return generated
 
 
 def get_config_salt() -> str:

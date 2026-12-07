@@ -12,8 +12,9 @@ from engineering_pulse.db import session_scope
 from engineering_pulse.demo.run import ingest_demo
 from engineering_pulse.llm.ollama import build_model
 from engineering_pulse.security.authz import principal_by_external_id
-from engineering_pulse.security.keychain import configure_keyring
+from engineering_pulse.security.keychain import configure_keyring, get_or_create_db_password
 from engineering_pulse.security.logging import install_redacting_logs
+from engineering_pulse.security.session_token import issue_session_token
 from engineering_pulse.settings import get_settings
 from engineering_pulse.util import resolve_window
 
@@ -59,11 +60,16 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="engineering-pulse")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("ingest-demo")
+    sub.add_parser("print-db-password")
     radar = sub.add_parser("radar")
     radar.add_argument("--days", type=int, default=30)
     radar.add_argument("--window", default=None)
     radar.add_argument("--principal", default="demo-user")
     args = parser.parse_args(argv)
+
+    if args.command == "print-db-password":
+        print(get_or_create_db_password())
+        return
 
     if args.command == "ingest-demo":
         with session_scope(settings) as session:
@@ -71,6 +77,7 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(result, indent=2))
         return
 
+    issue_session_token(args.principal)
     start, end, label = resolve_window(days=args.days, window=args.window)
     model = build_model(settings.llm_provider, settings.llm_model, settings.ollama_base_url)
     with session_scope(settings) as session:

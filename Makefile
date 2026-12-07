@@ -8,7 +8,9 @@ install:
 	$(PYTHON) -m pip install -e ".[dev]"
 
 up:
-	docker compose up -d postgres
+	@password="$${PULSE_DB_PASSWORD:-$$($(PYTHON) -m engineering_pulse.cli print-db-password)}"; \
+	test -n "$$password"; \
+	PULSE_DB_PASSWORD="$$password" docker compose up -d postgres
 
 down:
 	docker compose down

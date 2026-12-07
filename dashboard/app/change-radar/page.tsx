@@ -9,14 +9,17 @@ type Briefing = {
 };
 
 const api = process.env.NEXT_PUBLIC_PULSE_API ?? "http://127.0.0.1:8080";
-const principal = process.env.PULSE_PRINCIPAL ?? "demo-user";
+const sessionToken = process.env.PULSE_SESSION_TOKEN ?? "";
 
 async function loadBriefing(): Promise<Briefing> {
+  if (!sessionToken) {
+    return { detail: "PULSE_SESSION_TOKEN is required. The dashboard does not accept a principal name." };
+  }
   const response = await fetch(`${api}/api/v1/reports/generate`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "X-Pulse-Principal": principal,
+      authorization: `Bearer ${sessionToken}`,
     },
     body: JSON.stringify({ report_type: "change_radar", days: 30 }),
     cache: "no-store",

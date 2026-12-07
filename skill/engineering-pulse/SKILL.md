@@ -15,12 +15,12 @@ Change Radar is the live module. The other nine modules are not implemented. If 
 
 Base URL: `http://127.0.0.1:8080`
 
-Send `X-Pulse-Principal` with the caller's external id. The service filters every event, finding, edge, and report with that person's access list. A missing or unknown principal is unauthorized.
+Send `Authorization: Bearer` with the local session token for the principal. The token is created on this machine (`python -m engineering_pulse.cli` issues it into the OS keychain and a 0600 file) and the API maps it to a principal. Do not send `X-Pulse-Principal`. A name in a header is not a credential, and a mismatched header is rejected.
 
 ```bash
 curl -s -X POST http://127.0.0.1:8080/api/v1/reports/generate \
   -H "content-type: application/json" \
-  -H "X-Pulse-Principal: demo-user" \
+  -H "Authorization: Bearer $PULSE_SESSION_TOKEN" \
   -d '{"report_type":"change_radar","days":30}'
 ```
 
