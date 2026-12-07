@@ -388,8 +388,11 @@ def test_api_qa_dev_responses_omit_restricted_repo_and_hidden_version(m2: dict[s
         for item in (listing.json() or {}).get("reports") or []:
             if item.get("id"):
                 report_ids.append(str(item["id"]))
+    report_reads: list[Any] = []
     for report_id in dict.fromkeys(report_ids):
-        responses.append(client.get(f"/api/v1/reports/{report_id}", headers=headers))
+        fetched = client.get(f"/api/v1/reports/{report_id}", headers=headers)
+        report_reads.append(fetched)
+        responses.append(fetched)
 
     bodies: list[str] = []
     for response in responses:
@@ -401,6 +404,13 @@ def test_api_qa_dev_responses_omit_restricted_repo_and_hidden_version(m2: dict[s
         assert not _billing_client_version_in(
             response.text, "1.0.0"
         ), f"{response.request.url.path} leaked billing-client 1.0.0"
+
+    assert (findings.json() or {}).get("findings"), "GET /api/v1/findings returned no findings for qa-dev"
+    assert (listing.json() or {}).get("reports"), "GET /api/v1/reports returned no reports for qa-dev"
+    assert "svc-orders" in generated.text, "generated Change Radar report does not mention svc-orders"
+    assert report_reads, "GET /api/v1/reports/{id} was not called"
+    for response in report_reads:
+        assert "svc-orders" in response.text, f"{response.request.url.path} does not mention svc-orders"
 
 
 # --------------------------------------------------------------------------- environment config drift
