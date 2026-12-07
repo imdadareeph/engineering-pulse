@@ -1,5 +1,7 @@
 # Engineering Pulse
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 Local-first engineering intelligence. Milestone 1 is the platform foundation and Change Radar: what changed across a Git mirror, Jira, Confluence, and application configuration, with evidence and access control.
 
 Ollama runs on the host so a Mac can use the Metal GPU. Docker Compose runs PostgreSQL with pgvector. The default model name is `Qwen4-35B-A3B` and is configurable. The demo briefing uses a deterministic stub so it runs without a model.

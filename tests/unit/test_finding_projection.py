@@ -132,6 +132,60 @@ def test_upgrade_description_is_rebuilt_without_hidden_repo_or_sha() -> None:
     assert view["correlation"]["jira_keys"] == ["ENG-201"]
 
 
+def test_version_at_the_end_of_a_sentence_stays_out_of_the_version() -> None:
+    view = project_finding_view(
+        {
+            "finding_type": "DEPENDENCY_VERSION_INCONSISTENT",
+            "repository": "svc-payments",
+            "title": "versions disagree",
+            "description": (
+                "com.acme:shared-lib is not on one version. "
+                "Observed declarations: svc-orders=3.0.0, svc-payments=2.4.0."
+            ),
+            "metadata": {
+                "declarations": "svc-orders=3.0.0, svc-payments=2.4.0.",
+                "repositories": ["svc-orders", "svc-payments"],
+            },
+        },
+        {"repository:svc-orders", "repository:svc-payments"},
+    )
+    assert view is not None
+    assert view["metadata"]["declarations"] == "svc-orders=3.0.0, svc-payments=2.4.0"
+    assert "2.4.0." not in view["metadata"]["declarations"]
+    assert "svc-payments=2.4.0. This" in view["description"]
+
+
+def test_empty_projection_clears_finding_counts_and_summary() -> None:
+    content = project_report_content(
+        {
+            "report_type": "drift",
+            "window": {"label": "30d"},
+            "summary": "Drift in 30d: 1 DEPENDENCY_VERSION_INCONSISTENT.",
+            "finding_counts": {"DEPENDENCY_VERSION_INCONSISTENT": 1},
+            "findings": [
+                {
+                    "finding_type": "DEPENDENCY_VERSION_INCONSISTENT",
+                    "repository": "svc-vault",
+                    "title": "hidden",
+                    "description": (
+                        "com.acme:billing-client is not on one version. "
+                        "Observed declarations: svc-vault=1.0.0, svc-orders=1.2.0."
+                    ),
+                    "metadata": {
+                        "declarations": "svc-vault=1.0.0, svc-orders=1.2.0",
+                        "repositories": ["svc-vault", "svc-orders"],
+                    },
+                }
+            ],
+        },
+        {"repository:svc-orders"},
+    )
+    assert content["findings"] == []
+    assert content["finding_counts"] == {}
+    assert content["summary"] == "No drift findings are visible in 30d."
+    assert "1 DEPENDENCY_VERSION_INCONSISTENT" not in content["summary"]
+
+
 def test_cached_report_is_projected() -> None:
     content = project_report_content(
         {
