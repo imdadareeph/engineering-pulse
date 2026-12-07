@@ -11,6 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from engineering_pulse.finding_types import FindingType
+from engineering_pulse.ingestion.dependencies import project_inconsistency
 from engineering_pulse.ingestion.store import add_observation, upsert_finding
 from engineering_pulse.llm.base import LanguageModel
 from engineering_pulse.llm.facts import build_facts, deterministic_summary
@@ -43,10 +44,18 @@ def generate_change_radar(
     end: datetime,
     label: str,
     model: LanguageModel,
+    repository: str | None = None,
+    finding_type: str | None = None,
 ) -> dict[str, Any]:
     visible = visible_resource_keys(session, principal_id)
     event_acl = acl_exists_sql("e.acl_resource_type", "e.acl_resource_id")
-    params = {"principal_id": principal_id, "start": start, "end": end, "project_id": project_id}
+    params = {
+        "principal_id": principal_id,
+        "start": start,
+        "end": end,
+        "project_id": project_id,
+        "repository": repository,
+    }
     events = _rows(
         session,
         f"""
@@ -56,6 +65,7 @@ def generate_change_radar(
         WHERE e.project_id = :project_id
           AND e.event_timestamp >= :start
           AND e.event_timestamp < :end
+          AND (CAST(:repository AS text) IS NULL OR e.acl_resource_id = :repository)
           AND {event_acl}
         ORDER BY e.event_timestamp
         """,
@@ -72,6 +82,7 @@ def generate_change_radar(
           AND e.event_type = 'COMMIT'
           AND e.event_timestamp >= :previous_start
           AND e.event_timestamp < :start
+          AND (CAST(:repository AS text) IS NULL OR e.acl_resource_id = :repository)
           AND {event_acl}
         """,
         {**params, "previous_start": previous_start},
@@ -110,7 +121,15 @@ def generate_change_radar(
         for event in events
         if event["event_type"] == "DEPENDENCY_CHANGED"
     ]
-    findings = _visible_findings(session, principal_id, project_id, start, end)
+    findings = _visible_findings(
+        session,
+        principal_id,
+        project_id,
+        start,
+        end,
+        repository=repository,
+        finding_type=finding_type,
+    )
     secret_names = {item.value for item in FindingType.secret_types()}
     secret_findings = [finding for finding in findings if finding["finding_type"] in secret_names]
     allowed_ids = _allowed_ids(commits, jira_links, events)
@@ -167,6 +186,7 @@ def generate_change_radar(
         "changes": [
             {
                 "event_type": event["event_type"],
+                "repository": event["acl_resource_id"],
                 "resource_id": event["resource_id"],
                 "title": event["title"],
                 "timestamp": event["event_timestamp"].isoformat(),
@@ -197,7 +217,9 @@ def generate_change_radar(
             {
                 "id": str(finding["id"]),
                 "finding_type": finding["finding_type"],
+                "repository": finding.get("repository"),
                 "title": finding["title"],
+                "description": finding["description"],
                 "severity": finding["severity"],
                 "confidence": float(finding["confidence"]),
                 "evidence_class": finding["evidence_class"],
@@ -312,6 +334,8 @@ def _visible_findings(
     project_id: UUID,
     start: datetime,
     end: datetime,
+    repository: str | None = None,
+    finding_type: str | None = None,
 ) -> list[dict[str, Any]]:
     finding_acl = acl_exists_sql("f.acl_resource_type", "f.acl_resource_id")
     evidence_acl = acl_exists_sql("ev.acl_resource_type", "ev.acl_resource_id")
@@ -319,10 +343,13 @@ def _visible_findings(
         session,
         f"""
         SELECT f.id, f.finding_type, f.title, f.description, f.severity, f.confidence,
-               f.impact_score, f.risk_score, f.evidence_class, f.policy_rationale
+               f.impact_score, f.risk_score, f.evidence_class, f.policy_rationale,
+               f.acl_resource_id AS repository
         FROM findings f
         WHERE f.project_id = :project_id
           AND f.status = 'open'
+          AND (CAST(:repository AS text) IS NULL OR f.acl_resource_id = :repository)
+          AND (CAST(:finding_type AS text) IS NULL OR f.finding_type = :finding_type)
           AND {finding_acl}
           AND NOT EXISTS (
               SELECT 1
@@ -344,13 +371,32 @@ def _visible_findings(
           )
         ORDER BY f.severity, f.title
         """,
-        {"principal_id": principal_id, "project_id": project_id, "start": start, "end": end},
+        {
+            "principal_id": principal_id,
+            "project_id": project_id,
+            "start": start,
+            "end": end,
+            "repository": repository,
+            "finding_type": finding_type,
+        },
     )
+    visible_repos = {
+        key.split(":", 1)[1]
+        for key in visible_resource_keys(session, principal_id)
+        if key.startswith("repository:")
+    }
+    projected: list[dict[str, Any]] = []
     for row in rows:
         stored = session.get(Finding, row["id"])
-        if stored is not None:
-            row["description"] = stored.description
-    return rows
+        description = stored.description if stored is not None else str(row["description"])
+        if row["finding_type"] == FindingType.DEPENDENCY_VERSION_INCONSISTENT.value:
+            rewritten = project_inconsistency(description, visible_repos)
+            if rewritten is None:
+                continue
+            description = rewritten
+        row["description"] = description
+        projected.append(row)
+    return projected
 
 
 def _allowed_ids(

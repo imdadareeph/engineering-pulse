@@ -33,7 +33,7 @@ config files ┘                     ▼                              ├─ Age
 5. Record a secret-exposure finding when a scanner hit occurs. The finding stores a hash of the value, the rule id, and the location. It does not store the value.
 6. Replace that source's access entries and group membership.
 7. Link commits to Jira issues when the key is explicit and the issue was ingested.
-8. Change Radar reads the window through the caller's access list, asks the model for a narrative, validates citations, and stores the report with the caller's access scope.
+8. Change Radar reads the window through the caller's access list, asks the model for a narrative, validates citations, and stores the report with the caller's access scope. Drift uses the same access check on dependency and configuration findings and links Jira, Confluence, and commits as evidence. It does not emit a doc-staleness finding.
 
 Ingestion is idempotent. A second sync does not insert a second event or finding. Radar appends one `finding_observations` row per analysis run.
 

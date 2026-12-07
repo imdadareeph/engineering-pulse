@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from engineering_pulse.analyzers.change_radar import generate_change_radar
+from engineering_pulse.analyzers.drift import generate_drift
 from engineering_pulse.db import session_scope
 from engineering_pulse.demo.run import ingest_demo
 from engineering_pulse.llm.ollama import build_model
@@ -53,6 +54,30 @@ def _print_briefing(report: dict[str, Any]) -> None:
     print(f"Report id: {report['report_id']}")
 
 
+def _print_drift(report: dict[str, Any]) -> None:
+    window = report["window"]
+    print(f"Drift — {window['label']}")
+    print(f"Window: {window['start']} .. {window['end']}")
+    print(f"Principal: {report['principal']}")
+    print()
+    print(report["summary"])
+    print()
+    findings = report["findings"]
+    if not findings:
+        print("Findings: none")
+    for finding in findings:
+        print(f"- {finding['finding_type']}: {finding['title']}")
+        correlation = finding.get("correlation") or {}
+        jira = ", ".join(correlation.get("jira_keys") or []) or "none"
+        pages = ", ".join(correlation.get("confluence_pages") or []) or "none"
+        commits = ", ".join(str(item)[:12] for item in (correlation.get("commits") or [])) or "none"
+        print(f"  jira {jira}; confluence {pages}; commits {commits}")
+        for evidence in finding.get("evidence") or []:
+            print(f"  evidence {evidence['source_type']} {evidence['uri']}")
+    print()
+    print(f"Report id: {report['report_id']}")
+
+
 def main(argv: list[str] | None = None) -> None:
     install_redacting_logs()
     settings = get_settings()
@@ -65,6 +90,14 @@ def main(argv: list[str] | None = None) -> None:
     radar.add_argument("--days", type=int, default=30)
     radar.add_argument("--window", default=None)
     radar.add_argument("--principal", default="demo-user")
+    radar.add_argument("--repository", default=None)
+    radar.add_argument("--finding-type", default=None)
+    drift = sub.add_parser("drift")
+    drift.add_argument("--days", type=int, default=30)
+    drift.add_argument("--window", default=None)
+    drift.add_argument("--principal", default="demo-user")
+    drift.add_argument("--repository", default=None)
+    drift.add_argument("--finding-type", default=None)
     args = parser.parse_args(argv)
 
     if args.command == "print-db-password":
@@ -91,21 +124,30 @@ def main(argv: list[str] | None = None) -> None:
         project = session.scalar(select(Project).limit(1))
         if project is None:
             raise SystemExit("no project ingested; run ingest-demo first")
-        report = generate_change_radar(
-            session,
-            principal_id=principal.id,
-            principal_external_id=principal.external_id,
-            organization_id=project.organization_id,
-            project_id=project.id,
-            start=start,
-            end=end,
-            label=label,
-            model=model,
-        )
-    out = Path(settings.data_dir) / "reports" / "latest.json"
+        common = {
+            "principal_id": principal.id,
+            "principal_external_id": principal.external_id,
+            "organization_id": project.organization_id,
+            "project_id": project.id,
+            "start": start,
+            "end": end,
+            "label": label,
+            "repository": args.repository,
+            "finding_type": getattr(args, "finding_type", None),
+        }
+        if args.command == "drift":
+            report = generate_drift(session, **common)
+            filename = "drift.json"
+        else:
+            report = generate_change_radar(session, model=model, **common)
+            filename = "latest.json"
+    out = Path(settings.data_dir) / "reports" / filename
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    _print_briefing(report)
+    if args.command == "drift":
+        _print_drift(report)
+    else:
+        _print_briefing(report)
 
 
 if __name__ == "__main__":

@@ -14,8 +14,11 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from engineering_pulse.analyzers.change_radar import generate_change_radar
+from engineering_pulse.analyzers.drift import generate_drift
 from engineering_pulse.db import session_scope
 from engineering_pulse.demo.run import ingest_demo
+from engineering_pulse.finding_types import FindingType
+from engineering_pulse.ingestion.dependencies import project_inconsistency
 from engineering_pulse.llm.ollama import build_model
 from engineering_pulse.models import Connector, Finding, Report, Repository, SyncRun
 from engineering_pulse.security.acl import acl_exists_sql, scope_covers, visible_resource_keys
@@ -86,6 +89,8 @@ class ReportRequest(BaseModel):
     window: str | None = None
     start: datetime | None = None
     end: datetime | None = None
+    repository: str | None = None
+    finding_type: str | None = None
     modules: list[str] = Field(default_factory=list)
 
 
@@ -246,15 +251,24 @@ def events(
 def findings(session: Session = Depends(get_session), principal: Any = Depends(get_principal)) -> dict[str, Any]:
     require_any(session, principal, "data:read")
     visible = visible_resource_keys(session, principal.id)
+    visible_repos = {key.split(":", 1)[1] for key in visible if key.startswith("repository:")}
     rows = []
     for finding in session.scalars(select(Finding).where(Finding.status == "open")).all():
         if f"{finding.acl_resource_type}:{finding.acl_resource_id}" not in visible:
             continue
+        description = finding.description
+        if finding.finding_type == FindingType.DEPENDENCY_VERSION_INCONSISTENT.value:
+            projected = project_inconsistency(description, visible_repos)
+            if projected is None:
+                continue
+            description = projected
         rows.append(
             {
                 "id": str(finding.id),
                 "finding_type": finding.finding_type,
                 "title": finding.title,
+                "description": description,
+                "repository": finding.acl_resource_id,
                 "severity": finding.severity,
                 "confidence": float(finding.confidence),
                 "evidence_class": finding.evidence_class,
@@ -322,9 +336,9 @@ def generate_report(
         require_capability(session, principal, "report:generate")
     except AuthorizationError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    if body.report_type != "change_radar":
-        raise HTTPException(status_code=400, detail="milestone 1 generates change_radar only")
-    unsupported = [module for module in body.modules if module not in {"changes", "change_radar"}]
+    if body.report_type not in {"change_radar", "drift"}:
+        raise HTTPException(status_code=400, detail="report_type must be change_radar or drift")
+    unsupported = [module for module in body.modules if module not in {"changes", "change_radar", "drift"}]
     try:
         start, end, label = resolve_window(days=body.days, window=body.window, start=body.start, end=body.end)
     except ValueError as exc:
@@ -334,19 +348,37 @@ def generate_report(
     project = session.scalar(select(Project).limit(1))
     if project is None:
         raise HTTPException(status_code=409, detail="no project ingested")
-    settings = get_settings()
-    model = build_model(settings.llm_provider, settings.llm_model, settings.ollama_base_url)
-    report = generate_change_radar(
-        session,
-        principal_id=principal.id,
-        principal_external_id=principal.external_id,
-        organization_id=project.organization_id,
-        project_id=project.id,
-        start=start,
-        end=end,
-        label=label,
-        model=model,
-    )
+    repository = body.repository or None
+    finding_type = body.finding_type or None
+    if body.report_type == "drift":
+        report = generate_drift(
+            session,
+            principal_id=principal.id,
+            principal_external_id=principal.external_id,
+            organization_id=project.organization_id,
+            project_id=project.id,
+            start=start,
+            end=end,
+            label=label,
+            repository=repository,
+            finding_type=finding_type,
+        )
+    else:
+        settings = get_settings()
+        model = build_model(settings.llm_provider, settings.llm_model, settings.ollama_base_url)
+        report = generate_change_radar(
+            session,
+            principal_id=principal.id,
+            principal_external_id=principal.external_id,
+            organization_id=project.organization_id,
+            project_id=project.id,
+            start=start,
+            end=end,
+            label=label,
+            model=model,
+            repository=repository,
+            finding_type=finding_type,
+        )
     if unsupported:
         report = dict(report)
         report["modules_not_available"] = unsupported

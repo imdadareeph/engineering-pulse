@@ -1,5 +1,18 @@
 # Progress
 
+## Milestone 2 — cross-source drift and dashboard
+
+Drift analyzers run on the same events, evidence, findings, and access checks as Change Radar.
+
+- `DEPENDENCY_VERSION_INCONSISTENT` is unchanged: the latest declaration of one coordinate disagrees across repositories.
+- `DEPENDENCY_UPGRADE_MISSED` is only when another repository's commit actually upgraded that coordinate and this repository is still older. The finding links that commit, its Jira keys, pull requests, and Confluence pages that mention the artifact.
+- `CONFIG_KEY_MISSING_IN_ENV` and `CONFIG_DRIFT_UNTICKETED` compare salted hashes across `application` profiles and across repositories that share a `service.id` hash. Raw values are not stored. Endpoint, host, and url keys that differ without a Jira key are `CONFIG_DRIFT_UNTICKETED`.
+- Doc-staleness is not part of this milestone. `DOCUMENTATION_STALE` is not emitted. The Delivery and Knowledge `xfail` markers in the answer-key suite are unchanged.
+- `make drift` writes `data/reports/drift.json`. The API report type is `drift`. The dashboard has Change Radar and Drift pages that send the local session token and filter by window, repository, and finding type.
+- Session tokens in `session-tokens.json` are SHA-256 hashes. Lookup is by that hash. The raw token stays in the keychain. Tests point `PULSE_DATA_DIR` at a temp directory.
+
+Gradle (`build.gradle`, `build.gradle.kts`) and `package.json` join Maven as direct-dependency manifests. `ci.yml`, `.gitignore`, `.gitleaks.toml`, `SECURITY.md`, and `deploy/` were not changed.
+
 ## Security review fixes
 
 On a branch after milestone 1:
@@ -40,7 +53,7 @@ The platform foundation and Change Radar run locally.
 - Config values are never stored, including non-secret values such as URLs. The briefing names the key and the change type.
 - Secrets in Jira and Confluence also become rotation findings, not only secrets in Git history. The Git ones use `secret_in_history_requires_rotation`.
 - The local Compose database role is a superuser so the migration can create the `vector` extension. A later deploy should split a migration role from the application role. `deploy/` is reserved for that work.
-- Maven version diffs are part of Change Radar because the module requires "what dependencies changed". The dependency-intelligence module (convergence, transitive graphs, policy) is not started. Gradle is not parsed.
+- Maven, Gradle, and package.json direct versions are part of Change Radar and Drift. Transitive graphs and policy metadata are not started.
 - Semantic embeddings are not computed. The pgvector table and store are in place for a local embedding model.
 - The API process does not start the scheduler. `make worker` does.
 

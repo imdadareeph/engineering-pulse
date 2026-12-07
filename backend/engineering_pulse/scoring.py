@@ -90,21 +90,30 @@ def organizational_reach(*, teams: int) -> float:
     return _clamp(20.0 * teams)
 
 
-def version_change_class(previous: str, current: str) -> str:
-    def parts(value: str) -> list[int]:
-        numbers: list[int] = []
-        for piece in value.replace("-", ".").split("."):
-            digits = "".join(ch for ch in piece if ch.isdigit())
-            if digits == "":
-                break
-            numbers.append(int(digits))
-        return numbers or [0]
+def version_key(value: str) -> tuple[int, ...]:
+    """Comparable numeric prefix of a Maven, Gradle, or npm version."""
+    numbers: list[int] = []
+    for piece in value.replace("-", ".").split("."):
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        if digits == "":
+            break
+        numbers.append(int(digits))
+    parts = numbers or [0]
+    width = max(len(parts), 3)
+    return tuple(parts + [0] * (width - len(parts)))
 
-    old = parts(previous)
-    new = parts(current)
-    width = max(len(old), len(new), 3)
-    old += [0] * (width - len(old))
-    new += [0] * (width - len(new))
+
+def version_is_newer(previous: str, current: str) -> bool:
+    """True when ``current`` is a strictly newer version than ``previous``."""
+    return version_key(current) > version_key(previous)
+
+
+def version_change_class(previous: str, current: str) -> str:
+    old = version_key(previous)
+    new = version_key(current)
+    width = max(len(old), len(new))
+    old = old + (0,) * (width - len(old))
+    new = new + (0,) * (width - len(new))
     if new[0] != old[0]:
         return "major"
     if new[1] != old[1]:

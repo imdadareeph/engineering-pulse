@@ -16,8 +16,18 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from engineering_pulse.connectors.config_extract import diff_config_maps, is_config_path, parse_config
-from engineering_pulse.connectors.maven import diff_dependencies, parse_direct_dependencies
+from engineering_pulse.connectors.config_extract import (
+    config_profile,
+    diff_config_maps,
+    is_config_path,
+    parse_config,
+)
+from engineering_pulse.connectors.manifests import (
+    is_dependency_manifest,
+    manifest_ecosystem,
+    parse_manifest,
+)
+from engineering_pulse.connectors.maven import diff_dependencies
 from engineering_pulse.finding_types import (
     FindingType,
     config_finding_type,
@@ -461,11 +471,12 @@ def ingest_git_repository(
                 acl_resource_id=repo_name,
             )
             counts["events"] += 1
-            if path in symlinks or not is_config_path(path) and not path.endswith("pom.xml"):
+            if path in symlinks or not (is_config_path(path) or is_dependency_manifest(path)):
                 continue
             current_text = _show_file(mirror, commit.sha, path, symlinks)
             previous_text = _show_file(mirror, parent, path, symlinks) if parent else None
-            if path.endswith("pom.xml"):
+            ecosystem = manifest_ecosystem(path)
+            if ecosystem is not None:
                 _ingest_pom(
                     session,
                     organization_id=organization_id,
@@ -479,6 +490,7 @@ def ingest_git_repository(
                     service_tier=service_tier,
                     graph=graph,
                     repo_node=repo_node,
+                    ecosystem=ecosystem,
                 )
             if is_config_path(path) and current_text is not None or (is_config_path(path) and previous_text):
                 _ingest_config(
@@ -572,6 +584,7 @@ def _ingest_config(
                 "change_type": change.change_type,
                 "sensitive": change.sensitive,
                 "value_stored": "salted_hash_only",
+                "profile": config_profile(path),
             },
             source_revision=commit.sha,
             evidence_id=evidence_id,
@@ -628,10 +641,11 @@ def _ingest_pom(
     service_tier: str,
     graph: PostgresGraphStore,
     repo_node: UUID,
+    ecosystem: str,
 ) -> None:
     changes = diff_dependencies(
-        parse_direct_dependencies(previous_text),
-        parse_direct_dependencies(current_text),
+        parse_manifest(path, previous_text),
+        parse_manifest(path, current_text),
     )
     for coord, old_version, new_version in changes:
         if old_version and new_version:
@@ -657,6 +671,7 @@ def _ingest_pom(
                 "new_version": new_version,
                 "change_class": semver,
                 "path": path,
+                "ecosystem": ecosystem,
             },
             source_revision=commit.sha,
             evidence_id=evidence_id,
@@ -683,7 +698,7 @@ def _ingest_pom(
             finding_type=FindingType.DEPENDENCY_VERSION_CHANGED.value,
             title=f"{coord} changed from {old_version or 'none'} to {new_version or 'none'}",
             description=(
-                f"Direct Maven dependency {coord} in {path} changed "
+                f"Direct {ecosystem} dependency {coord} in {path} changed "
                 f"from {old_version or 'absent'} to {new_version or 'absent'} ({semver})."
             ),
             severity=scored.severity,

@@ -44,9 +44,38 @@ Finding types are the `FindingType` enum in `backend/engineering_pulse/finding_t
 | `CONFIG_KEY_ADDED` | Any other configuration key was added. |
 | `CONFIG_KEY_REMOVED` | Any other configuration key was removed. |
 | `CONFIG_VALUE_CHANGED` | Any other configuration key changed value. |
-| `DEPENDENCY_VERSION_CHANGED` | A direct Maven declaration in one repository changed version. |
-| `DEPENDENCY_VERSION_INCONSISTENT` | The latest declarations of one coordinate disagree across repositories. |
+| `DEPENDENCY_VERSION_CHANGED` | A direct Maven, Gradle, or npm declaration in one repository changed version. |
+| `DEPENDENCY_VERSION_INCONSISTENT` | The latest declarations of one coordinate disagree across the repositories this finding's readers can all see. A restricted repository and its version are omitted. If the only disagreement is restricted, the caller does not receive the finding. |
+| `DEPENDENCY_UPGRADE_MISSED` | A repository still declares an older version after another repository's commit moved that coordinate from an older version to a newer one. |
+| `CONFIG_KEY_MISSING_IN_ENV` | A config key is present in one profile, or in another repository that shares the `service.id` hash, and absent in the named profile. |
+| `CONFIG_DRIFT_UNTICKETED` | The same key's salted hashes differ and the newer commit has no Jira key. Endpoint, host, and url keys use this rule when the other copy was not updated. |
 | `COMMIT_WITHOUT_JIRA` | A commit subject, body, and branch names contain no configured Jira key. |
+
+### Dependency findings
+
+`DEPENDENCY_VERSION_INCONSISTENT` compares the latest parsed version of one coordinate in every repository that declares it. Two repositories that were created on different versions, and never changed, still produce this finding. It does not require an upgrade commit.
+
+`DEPENDENCY_UPGRADE_MISSED` requires at least one commit that changed the coordinate from an older version to a newer one. Each repository whose latest version is still older than that upgraded version gets its own finding. A repository that never declared the library is not included. A repository already on the upgraded version is not included. The finding names the lagging repository and links the upgrade commits, their Jira keys, pull request ids, and Confluence pages whose text mentions the artifact. The fingerprint is `sha256(DEPENDENCY_UPGRADE_MISSED + coordinate + "|" + repository)` and does not include the version, so a later run updates the same row.
+
+### Config drift
+
+Profiles come from `application.yml` / `application.properties` (`default`) and `application-<profile>.yml`. Repositories share a service when the salted hash of `service.id` in the default profile is the same. Raw values are never stored or written into finding text.
+
+`CONFIG_KEY_MISSING_IN_ENV` fingerprint: `repository|profile|key_path`.
+
+`CONFIG_DRIFT_UNTICKETED` fingerprint: `repository|profile|key_path`. A newer commit that already contains a Jira key does not emit this type. The description says when the key is an endpoint, host, or url and the other profile or repository still has a different hash.
+
+Drift does not emit doc-staleness findings. Pages and issues are evidence links only. `DOCUMENTATION_STALE` remains a Knowledge-milestone type and is not in `FindingType`.
+
+### Drift report
+
+`report_type` is `drift`. Each finding object has `finding_type`, `title`, `description`, `repository`, `metadata`, `evidence` (`uri`, `source_type`, `resource_id`, `revision`), and `correlation` (`jira_keys`, `confluence_pages`, `commits`, `pull_requests`). Titles:
+
+- `{coordinate} upgrade to {version} missed by {repository}`
+- `{key_path} missing in {repository} {profile}`
+- `{key_path} drifted in {repository} {profile} without a ticket`
+
+A finding is omitted when the caller cannot see the finding's repository or any linked evidence row. The window keeps a finding when at least one linked evidence `captured_at` falls inside it. Optional filters are `repository` and `finding_type`.
 
 `findings.fingerprint` is stable across runs (`sha256(finding_type + natural key)`). The row is updated in place for severity and last-seen time. It is not duplicated.
 

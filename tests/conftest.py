@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -43,6 +44,15 @@ def _database_available() -> bool:
         return True
     except Exception:
         return False
+
+
+@pytest.fixture(autouse=True)
+def isolated_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Session tokens and other local files stay in the test temp directory."""
+    data = tmp_path / "pulse-data"
+    data.mkdir()
+    monkeypatch.setenv("PULSE_DATA_DIR", str(data))
+    return data
 
 
 @pytest.fixture(scope="session")

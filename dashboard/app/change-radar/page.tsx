@@ -1,48 +1,51 @@
+import { EvidenceList, Filters, FINDING_TYPES, Nav, firstParam, loadReport } from "../ui";
+
 type Briefing = {
   summary?: string;
+  detail?: string;
   change_count?: number;
   window?: { label?: string; start?: string; end?: string };
   jira_correlation?: { jira_key: string; revision: string; pull_request?: string }[];
   configuration_changes?: { path: string; key_path: string; change_type: string }[];
   secret_exposure?: { severity: string; title: string }[];
-  detail?: string;
+  findings?: { finding_type: string; title: string; repository?: string }[];
+  evidence_references?: string[];
 };
 
-const api = process.env.NEXT_PUBLIC_PULSE_API ?? "http://127.0.0.1:8080";
-const sessionToken = process.env.PULSE_SESSION_TOKEN ?? "";
-
-async function loadBriefing(): Promise<Briefing> {
-  if (!sessionToken) {
-    return { detail: "PULSE_SESSION_TOKEN is required. The dashboard does not accept a principal name." };
-  }
-  const response = await fetch(`${api}/api/v1/reports/generate`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${sessionToken}`,
-    },
-    body: JSON.stringify({ report_type: "change_radar", days: 30 }),
-    cache: "no-store",
-  });
-  return (await response.json()) as Briefing;
-}
-
-export default async function ChangeRadarPage() {
+export default async function ChangeRadarPage({
+  searchParams,
+}: {
+  searchParams: Record<string, string | string[] | undefined>;
+}) {
+  const days = firstParam(searchParams, "days", "30");
+  const repository = firstParam(searchParams, "repository");
+  const findingType = firstParam(searchParams, "finding_type");
   let briefing: Briefing;
   try {
-    briefing = await loadBriefing();
+    briefing = (await loadReport("change_radar", days, repository, findingType)) as Briefing;
   } catch {
     briefing = { detail: "The Engineering Pulse API is not reachable on port 8080." };
   }
+  const findings = (briefing.findings ?? []).filter((finding) => {
+    if (repository && finding.repository && finding.repository !== repository) {
+      return false;
+    }
+    if (findingType && finding.finding_type !== findingType) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <main>
+      <Nav current="radar" />
       <p className="muted">Engineering Pulse · local</p>
       <h1>Change Radar</h1>
       <p className="muted">
-        {briefing.window?.label ?? "last 30 days"}
+        {briefing.window?.label ?? `last ${days} days`}
         {briefing.window?.start ? ` · ${briefing.window.start} to ${briefing.window.end}` : ""}
       </p>
+      <Filters days={days} repository={repository} findingType={findingType} types={FINDING_TYPES} />
       {briefing.detail ? <p>{briefing.detail}</p> : null}
       {briefing.summary ? (
         <section className="card">
@@ -51,6 +54,17 @@ export default async function ChangeRadarPage() {
           <p>{briefing.change_count ?? 0} commits in the window.</p>
         </section>
       ) : null}
+      <section className="card">
+        <h2>Findings</h2>
+        <ul>
+          {findings.map((finding) => (
+            <li key={`${finding.finding_type}-${finding.title}`}>
+              <code>{finding.finding_type}</code> {finding.repository ? `${finding.repository}: ` : ""}
+              {finding.title}
+            </li>
+          ))}
+        </ul>
+      </section>
       <section className="card">
         <h2>Jira correlation</h2>
         <ul>
@@ -81,6 +95,10 @@ export default async function ChangeRadarPage() {
             </li>
           ))}
         </ul>
+      </section>
+      <section className="card">
+        <h2>Evidence</h2>
+        <EvidenceList uris={briefing.evidence_references ?? []} />
       </section>
     </main>
   );
