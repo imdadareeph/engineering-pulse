@@ -8,10 +8,14 @@ looks the principal up by that hash.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import secrets
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from engineering_pulse.security.keychain import get_secret, set_secret
@@ -42,6 +46,21 @@ def _store_path(settings: Settings | None = None) -> Path:
 
 def _empty() -> dict[str, dict[str, str]]:
     return {"by_hash": {}, "by_principal": {}}
+
+
+@contextmanager
+def _exclusive(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock for the read-modify-write of the token file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(f".{path.name}.lock")
+    descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
 
 
 def _read_store(path: Path) -> dict[str, dict[str, str]]:
@@ -90,9 +109,8 @@ def _write_store(path: Path, payload: dict[str, dict[str, str]]) -> None:
     """Replace the token file atomically so a reader never sees a partial write."""
     path.parent.mkdir(parents=True, exist_ok=True)
     body = {"by_hash": payload.get("by_hash") or {}, "by_principal": payload.get("by_principal") or {}}
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    descriptor = os.open(temporary, flags, 0o600)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    temporary = Path(temporary_name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(body, handle)
@@ -103,7 +121,7 @@ def _write_store(path: Path, payload: dict[str, dict[str, str]]) -> None:
         os.replace(temporary, path)
     except Exception:
         try:
-            os.unlink(temporary)
+            temporary.unlink()
         except OSError:
             pass
         raise
@@ -122,26 +140,29 @@ def issue_session_token(external_id: str, *, settings: Settings | None = None) -
     if not external_id or "/" in external_id or "\n" in external_id:
         raise SessionTokenError("invalid principal id")
     path = _store_path(settings)
-    store = _read_store(path)
-    existing = get_secret(f"{_KEY_PREFIX}{external_id}")
-    if existing and store["by_hash"].get(sha256_text(existing)) == external_id:
-        return existing
-    if existing:
-        _remember(store, external_id, existing)
+    with _exclusive(path):
+        store = _read_store(path)
+        existing = get_secret(f"{_KEY_PREFIX}{external_id}")
+        if existing and store["by_hash"].get(sha256_text(existing)) == external_id:
+            return existing
+        if existing:
+            _remember(store, external_id, existing)
+            _write_store(path, store)
+            return existing
+        token = secrets.token_urlsafe(32)
+        _remember(store, external_id, token)
         _write_store(path, store)
-        return existing
-    token = secrets.token_urlsafe(32)
-    _remember(store, external_id, token)
-    _write_store(path, store)
-    return token
+        return token
 
 
 def resolve_session_token(token: str, *, settings: Settings | None = None) -> str | None:
     """Map a bearer token to a principal by the hash stored on disk."""
     if not token:
         return None
-    store = _read_store(_store_path(settings))
-    return store["by_hash"].get(sha256_text(token))
+    path = _store_path(settings)
+    with _exclusive(path):
+        store = _read_store(path)
+        return store["by_hash"].get(sha256_text(token))
 
 
 def token_for_principal(external_id: str, *, settings: Settings | None = None) -> str | None:

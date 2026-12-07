@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -150,12 +151,43 @@ def main(argv: list[str] | None = None) -> None:
             visible_pages=scope["pages"],
         )
     out = Path(settings.data_dir) / "reports" / filename
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    _write_report(out, report)
     if args.command == "drift":
         _print_drift(report)
     else:
         _print_briefing(report)
+
+
+def _write_report(path: Path, report: dict[str, Any]) -> None:
+    """Write a report so only the local user can read the file.
+
+    Directories this call creates are mode 0700. A directory that already
+    existed keeps its mode, so writing into ~/Downloads does not lock it down.
+    """
+    _create_private_directories(path.parent)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
+        handle.write("\n")
+    os.chmod(path, 0o600)
+
+
+def _create_private_directories(directory: Path) -> None:
+    """Create missing parents as 0700. Never chmod a directory that already exists."""
+    missing: list[Path] = []
+    current = directory
+    while not current.exists():
+        missing.append(current)
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    for folder in reversed(missing):
+        try:
+            folder.mkdir(mode=0o700, exist_ok=False)
+        except FileExistsError:
+            continue
+        os.chmod(folder, 0o700)
 
 
 if __name__ == "__main__":
