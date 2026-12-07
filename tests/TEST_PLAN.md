@@ -75,3 +75,41 @@ Security-review regressions for Sentinel items 1, 3, and 8 now pass and no longe
 
 ## When it runs
 Every PR (CI), plus the full canary suite before every release tag.
+
+## Milestone 2: Dependency + Configuration Intelligence, hashed session tokens
+Acceptance tests live in `tests/integration/test_m2_drift_acceptance.py`. They are `xfail(strict=True, reason="Milestone 2: ...")`. Builder removes each marker when the feature lands; a strict xfail that starts passing fails CI on purpose. Finding type names are mapped once, in `TYPES` at the top of the file. Ground truth: `tests/fixtures/qa_org/expected_findings_m2.json`. Engine code is not touched by the QA branch.
+
+### Fixture additions (fixed commit dates, builder guard and `.ep-fixture-org` marker unchanged)
+- `com.acme:billing-client`: svc-orders 1.1.0 -> 1.2.0 (pom, 2026-11-22, `ENG-201`), svc-notify 1.1.0 -> 1.2.0 (pom, 2026-11-24, `ENG-201`), svc-payments 1.1.0 in `build.gradle` (Gradle, never upgraded), svc-vault 1.0.0 (pom).
+- svc-payments `src/main/resources/application-{dev,staging,prod}.yml`: prod `payments.timeout-ms` 2000 -> 5000 (2026-11-10, no Jira key); prod `payments.retry.max-attempts` 3 -> 5 (2026-11-12, `ENG-202`); prod loses `payments.audit.topic` (2026-11-14); staging alone gains `payments.cache.ttl-seconds` (2026-11-16). `payments.gateway.endpoint` and `payments.gateway.client-secret` (a `${...}` reference) differ per environment by design.
+- New repo `svc-vault` (only in `sources_m2.yaml`; the milestone 1 `sources.yaml` is unchanged). The test narrows it to group `security`. Its prod config loses `vault.audit.topic` (2026-11-18).
+- `mock_jira.json`: `ENG-201` (billing-client upgrade, Done) and `ENG-202` (prod retries, Done).
+- Milestone 1 tests still pass unchanged.
+
+### Proposed contracts (finding rows in `findings`, read through the ACL clause)
+| Type | Attached to (`acl_resource_id`) | `metadata` keys the tests read |
+| --- | --- | --- |
+| `DEPENDENCY_VERSION_INCONSISTENT` (existing) | each declaring repo | text carries `repo=version` pairs (or equivalent) for every visible repo, including Gradle ones |
+| `DEPENDENCY_UPGRADE_MISSED` (new) | repo left behind | text names the Jira key (`ENG-201`), the repo's version (1.1.0), the new version (1.2.0), the upgraded repos; evidence = the `ENG-201` commits |
+| `CONFIG_KEY_MISSING_IN_ENV` (new) | repo | `key_path`, `environment` (the env missing it), `present_in` (list) |
+| `CONFIG_DRIFT_UNTICKETED` (new) | repo | `key_path`, `environment` (the env that differs), `reference_environments` (list); evidence cites the introducing commit |
+
+Config findings store key paths and hashes only. Raw values (and `${PAYMENTS_CLIENT_SECRET_*}` references) never appear.
+
+### Test map
+| Feature | Test |
+| --- | --- |
+| Version drift across Maven + Gradle repos, with evidence | `test_version_inconsistent_across_maven_and_gradle_repos`, `test_gradle_dependency_is_parsed_with_evidence` |
+| Missed upgrade: ticket applied to two repos, third left behind | `test_upgrade_missed_for_repo_left_behind_by_ticket` |
+| Key missing in one environment | `test_missing_key_per_environment` |
+| Env drift with no Jira ticket (and ticketed change is not flagged) | `test_unticketed_config_drift_between_environments` |
+| By-design env differences not flagged; no raw values in findings | `test_environment_specific_values_are_not_drift_and_never_exposed` |
+| Access: qa-dev never sees svc-vault config drift | `test_dev_cannot_see_config_drift_from_restricted_repo` |
+| Access: svc-vault name does not leak into another repo's dependency finding (milestone 1 `DEPENDENCY_VERSION_INCONSISTENT` leaks it today) | `test_restricted_repo_name_not_leaked_into_dependency_findings` |
+| Re-ingest idempotence, duplicate rate 0 | `test_reingest_creates_no_duplicate_drift_findings` |
+| Canary never in drift findings, evidence, reports, storage | `test_canary_never_appears_in_drift_outputs` |
+| Hashed session tokens: only SHA-256 hex on disk, 0600 | `test_session_token_file_stores_only_sha256` |
+| Hashed tokens still authenticate; leaked hash, forged header refused | `test_hashed_store_still_authenticates_and_rejects_hash_and_forgeries`, `test_api_with_hashed_tokens` |
+| Tests write tokens under a temp dir, not `data/` | `test_tests_write_tokens_under_tmp_path_not_data_dir` (needs `tests/integration/test_change_radar.py` to set `PULSE_DATA_DIR`, or `tests/conftest.py` to) |
+
+Tests that issue tokens set `PULSE_DATA_DIR` to a `tmp_path` folder through the `token_dir` fixture.
