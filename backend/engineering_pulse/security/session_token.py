@@ -87,14 +87,32 @@ def _remember(store: dict[str, dict[str, str]], principal: str, raw_token: str) 
 
 
 def _write_store(path: Path, payload: dict[str, dict[str, str]]) -> None:
+    """Replace the token file atomically so a reader never sees a partial write."""
     path.parent.mkdir(parents=True, exist_ok=True)
     body = {"by_hash": payload.get("by_hash") or {}, "by_principal": payload.get("by_principal") or {}}
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    descriptor = os.open(path, flags, 0o600)
+    descriptor = os.open(temporary, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(body, handle)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
     os.chmod(path, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        json.dump(body, handle)
-        handle.write("\n")
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
     if path.stat().st_mode & 0o077:
         raise SessionTokenError("session token file is readable by other users")
 

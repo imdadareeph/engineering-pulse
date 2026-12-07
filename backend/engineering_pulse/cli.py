@@ -15,6 +15,7 @@ from engineering_pulse.llm.ollama import build_model
 from engineering_pulse.security.authz import principal_by_external_id
 from engineering_pulse.security.keychain import configure_keyring, get_or_create_db_password
 from engineering_pulse.security.logging import install_redacting_logs
+from engineering_pulse.security.projection import load_caller_scope, project_report_content
 from engineering_pulse.security.session_token import issue_session_token
 from engineering_pulse.settings import get_settings
 from engineering_pulse.util import resolve_window
@@ -141,6 +142,13 @@ def main(argv: list[str] | None = None) -> None:
         else:
             report = generate_change_radar(session, model=model, **common)
             filename = "latest.json"
+        scope = load_caller_scope(session, principal.id)
+        report = project_report_content(
+            report,
+            scope["visible"],
+            visible_jira=scope["jira"],
+            visible_pages=scope["pages"],
+        )
     out = Path(settings.data_dir) / "reports" / filename
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")

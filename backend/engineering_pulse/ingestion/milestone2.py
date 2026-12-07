@@ -13,13 +13,14 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from engineering_pulse.connectors.config_extract import config_profile
 from engineering_pulse.finding_types import FindingType
-from engineering_pulse.ingestion.dependencies import _replace_evidence
+from engineering_pulse.ingestion.dependencies import _replace_evidence, resource_readers
 from engineering_pulse.ingestion.store import upsert_evidence, upsert_finding
+from engineering_pulse.models import Finding, FindingEvidence, FindingObservation, ReportFinding
 from engineering_pulse.scoring import (
     CONFIDENCE_DIRECT,
     CONFIDENCE_PARSED_DEPENDENCY,
@@ -168,13 +169,29 @@ def _write_upgrade(
     cited: list[tuple[str, str]],
     commits: dict[str, dict[str, Any]],
 ) -> None:
+    fingerprint = finding_fingerprint(
+        FindingType.DEPENDENCY_UPGRADE_MISSED.value,
+        f"{coordinate}|{repository}|{jira}",
+    )
+    upgraded, shas, cited, jira_keys = _upgrade_visible_to_readers(
+        session,
+        repository=repository,
+        upgraded=upgraded,
+        shas=shas,
+        cited=cited,
+        jira=jira,
+    )
+    if len(upgraded) < 2 or not jira_keys:
+        _drop_fingerprint(session, fingerprint)
+        return
     upgraded_text = ", ".join(upgraded)
     sha_text = ", ".join(shas)
+    jira_text = ", ".join(jira_keys)
     description = (
         f"{coordinate} upgrade missed by {repository}. "
         f"{repository}={version}, still on the pre-upgrade release. "
         f"Upgraded to {target} in {upgraded_text}. "
-        f"Jira: {jira}. Commits: {sha_text}."
+        f"Jira: {jira_text}. Commits: {sha_text}."
     )
     scored = score_change(
         repositories=len(upgraded) + 1,
@@ -202,10 +219,7 @@ def _write_upgrade(
         session,
         organization_id=organization_id,
         project_id=project_id,
-        fingerprint=finding_fingerprint(
-            FindingType.DEPENDENCY_UPGRADE_MISSED.value,
-            f"{coordinate}|{repository}|{jira}",
-        ),
+        fingerprint=fingerprint,
         finding_type=FindingType.DEPENDENCY_UPGRADE_MISSED.value,
         title=f"{coordinate} upgrade to {target} missed by {repository}",
         description=description,
@@ -223,7 +237,8 @@ def _write_upgrade(
             "current_version": version,
             "upgraded_version": target,
             "upgrade_repositories": upgraded,
-            "jira_keys": [jira],
+            "repository_count": len(upgraded) + 1,
+            "jira_keys": jira_keys,
             "commits": shas,
             "pull_requests": [],
             "confluence_pages": [],
@@ -231,6 +246,57 @@ def _write_upgrade(
         evidence_id=None,
     )
     _replace_evidence(session, finding_id, evidence_ids)
+
+
+def _upgrade_visible_to_readers(
+    session: Session,
+    *,
+    repository: str,
+    upgraded: list[str],
+    shas: list[str],
+    cited: list[tuple[str, str]],
+    jira: str,
+) -> tuple[list[str], list[str], list[tuple[str, str]], list[str]]:
+    """Keep upgrade repos, commits, and tickets every reader of ``repository`` can see.
+
+    Same rule as dependency inconsistency: another repository is listed only when
+    its readers are a superset of this finding's readers. A restricted ticket is
+    omitted the same way.
+    """
+    readers = resource_readers(session, "repository")
+    audience = readers.get(repository, frozenset())
+    visible_upgraded = [name for name in upgraded if audience <= readers.get(name, frozenset())]
+    visible_cited = [(name, sha) for name, sha in cited if audience <= readers.get(name, frozenset())]
+    visible_sha_set = {sha for _name, sha in visible_cited}
+    visible_shas = [sha for sha in shas if sha in visible_sha_set]
+    jira_keys = [jira] if jira and _audience_can_read_issue(session, audience, jira) else []
+    return visible_upgraded, visible_shas, visible_cited, jira_keys
+
+
+def _audience_can_read_issue(session: Session, audience: frozenset[str], issue_key: str) -> bool:
+    row = session.execute(
+        text("SELECT acl_resource_type, acl_resource_id FROM jira_issues WHERE issue_key = :key"),
+        {"key": issue_key},
+    ).first()
+    if row is None:
+        resource_type = "jira_project"
+        resource_id = issue_key.split("-", 1)[0]
+    else:
+        resource_type = str(row[0])
+        resource_id = str(row[1])
+    readers = resource_readers(session, resource_type).get(resource_id, frozenset())
+    return bool(readers) and audience <= readers
+
+
+def _drop_fingerprint(session: Session, fingerprint: str) -> None:
+    existing = session.scalar(select(Finding).where(Finding.fingerprint == fingerprint))
+    if existing is None:
+        return
+    session.execute(delete(ReportFinding).where(ReportFinding.finding_id == existing.id))
+    session.execute(delete(FindingObservation).where(FindingObservation.finding_id == existing.id))
+    session.execute(delete(FindingEvidence).where(FindingEvidence.finding_id == existing.id))
+    session.delete(existing)
+    session.flush()
 
 
 def _commit_time(commits: dict[str, dict[str, Any]], sha: str) -> datetime | None:

@@ -17,8 +17,6 @@ from engineering_pulse.analyzers.change_radar import generate_change_radar
 from engineering_pulse.analyzers.drift import generate_drift
 from engineering_pulse.db import session_scope
 from engineering_pulse.demo.run import ingest_demo
-from engineering_pulse.finding_types import FindingType
-from engineering_pulse.ingestion.dependencies import project_inconsistency
 from engineering_pulse.llm.ollama import build_model
 from engineering_pulse.models import Connector, Finding, Report, Repository, SyncRun
 from engineering_pulse.security.acl import acl_exists_sql, scope_covers, visible_resource_keys
@@ -30,6 +28,12 @@ from engineering_pulse.security.authz import (
 )
 from engineering_pulse.security.keychain import configure_keyring
 from engineering_pulse.security.logging import install_redacting_logs
+from engineering_pulse.security.projection import (
+    load_caller_scope,
+    load_finding_evidence,
+    project_finding_view,
+    project_report_content,
+)
 from engineering_pulse.security.redactor import secret_hits
 from engineering_pulse.security.session_token import resolve_session_token
 from engineering_pulse.settings import get_settings
@@ -250,24 +254,38 @@ def events(
 @app.get("/api/v1/findings")
 def findings(session: Session = Depends(get_session), principal: Any = Depends(get_principal)) -> dict[str, Any]:
     require_any(session, principal, "data:read")
-    visible = visible_resource_keys(session, principal.id)
-    visible_repos = {key.split(":", 1)[1] for key in visible if key.startswith("repository:")}
+    scope = load_caller_scope(session, principal.id)
+    visible = scope["visible"]
+    stored = [
+        finding
+        for finding in session.scalars(select(Finding).where(Finding.status == "open")).all()
+        if f"{finding.acl_resource_type}:{finding.acl_resource_id}" in visible
+    ]
+    evidence = load_finding_evidence(session, [finding.id for finding in stored])
     rows = []
-    for finding in session.scalars(select(Finding).where(Finding.status == "open")).all():
-        if f"{finding.acl_resource_type}:{finding.acl_resource_id}" not in visible:
+    for finding in stored:
+        view = project_finding_view(
+            {
+                "finding_type": finding.finding_type,
+                "title": finding.title,
+                "description": finding.description,
+                "repository": finding.acl_resource_id,
+                "metadata": finding.metadata_json,
+                "evidence": evidence.get(finding.id, []),
+            },
+            visible,
+            visible_jira=scope["jira"],
+            visible_pages=scope["pages"],
+        )
+        if view is None:
             continue
-        description = finding.description
-        if finding.finding_type == FindingType.DEPENDENCY_VERSION_INCONSISTENT.value:
-            projected = project_inconsistency(description, visible_repos)
-            if projected is None:
-                continue
-            description = projected
         rows.append(
             {
                 "id": str(finding.id),
                 "finding_type": finding.finding_type,
-                "title": finding.title,
-                "description": description,
+                "title": view["title"],
+                "description": view["description"],
+                "metadata": view["metadata"],
                 "repository": finding.acl_resource_id,
                 "severity": finding.severity,
                 "confidence": float(finding.confidence),
@@ -286,15 +304,29 @@ def reports(
     report_type: str | None = None,
 ) -> dict[str, Any]:
     require_any(session, principal, "data:read")
-    visible = visible_resource_keys(session, principal.id)
+    scope = load_caller_scope(session, principal.id)
+    visible = scope["visible"]
     visible_reports = []
     for report in session.scalars(select(Report).order_by(Report.created_at.desc())).all():
         if report_type and report.report_type != report_type:
             continue
-        if scope_covers(visible, list(report.access_scope)):
-            visible_reports.append(
-                {"id": str(report.id), "report_type": report.report_type, "created_at": report.created_at.isoformat()}
-            )
+        if not scope_covers(visible, list(report.access_scope)):
+            continue
+        projected = project_report_content(
+            dict(report.content or {}),
+            visible,
+            visible_jira=scope["jira"],
+            visible_pages=scope["pages"],
+        )
+        visible_reports.append(
+            {
+                "id": str(report.id),
+                "report_type": report.report_type,
+                "created_at": report.created_at.isoformat(),
+                "summary": projected.get("summary"),
+                "findings": projected.get("findings") or [],
+            }
+        )
     write_audit(
         principal_id=principal.id,
         action="query",
@@ -323,7 +355,13 @@ def read_report(
         )
         raise HTTPException(status_code=404, detail="report not found")
     write_audit(principal_id=principal.id, action="report_read", resource_type="report", resource_id=str(report.id))
-    return dict(report.content)
+    scope = load_caller_scope(session, principal.id)
+    return project_report_content(
+        dict(report.content),
+        scope["visible"],
+        visible_jira=scope["jira"],
+        visible_pages=scope["pages"],
+    )
 
 
 @app.post("/api/v1/reports/generate")
@@ -379,6 +417,13 @@ def generate_report(
             repository=repository,
             finding_type=finding_type,
         )
+    scope = load_caller_scope(session, principal.id)
+    report = project_report_content(
+        dict(report),
+        scope["visible"],
+        visible_jira=scope["jira"],
+        visible_pages=scope["pages"],
+    )
     if unsupported:
         report = dict(report)
         report["modules_not_available"] = unsupported

@@ -11,19 +11,24 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from engineering_pulse.finding_types import FindingType
-from engineering_pulse.ingestion.dependencies import project_inconsistency
 from engineering_pulse.ingestion.store import add_observation, upsert_finding
 from engineering_pulse.llm.base import LanguageModel
 from engineering_pulse.llm.facts import build_facts, deterministic_summary
 from engineering_pulse.models import AnalysisRun, Evidence, Finding, JiraIssue, Report, ReportFinding
 from engineering_pulse.scoring import CONFIDENCE_DIRECT, score_change
-from engineering_pulse.security.acl import acl_exists_sql, visible_resource_keys
+from engineering_pulse.security.acl import acl_exists_sql
 from engineering_pulse.security.audit import write_audit
 from engineering_pulse.security.citations import (
     extract_citation_ids,
     narrative_contains_hidden_id,
     narrative_is_usable,
     validate_citations,
+)
+from engineering_pulse.security.projection import (
+    load_caller_scope,
+    load_finding_evidence,
+    project_finding_view,
+    project_report_content,
 )
 from engineering_pulse.security.redactor import assert_no_secrets, secret_hits
 from engineering_pulse.util import canonical_json, finding_fingerprint, new_id, utcnow
@@ -47,7 +52,8 @@ def generate_change_radar(
     repository: str | None = None,
     finding_type: str | None = None,
 ) -> dict[str, Any]:
-    visible = visible_resource_keys(session, principal_id)
+    scope = load_caller_scope(session, principal_id)
+    visible = scope["visible"]
     event_acl = acl_exists_sql("e.acl_resource_type", "e.acl_resource_id")
     params = {
         "principal_id": principal_id,
@@ -232,6 +238,12 @@ def generate_change_radar(
         "sync_completeness": {"status": "complete"},
         "model": {"provider": model.provider, "model": model.model_name},
     }
+    content = project_report_content(
+        content,
+        visible,
+        visible_jira=scope["jira"],
+        visible_pages=scope["pages"],
+    )
     assert_no_secrets(canonical_json(content), context="radar-report")
     report = Report(
         id=new_id(),
@@ -380,21 +392,25 @@ def _visible_findings(
             "finding_type": finding_type,
         },
     )
-    visible_repos = {
-        key.split(":", 1)[1]
-        for key in visible_resource_keys(session, principal_id)
-        if key.startswith("repository:")
-    }
+    scope = load_caller_scope(session, principal_id)
+    evidence = load_finding_evidence(session, [row["id"] for row in rows])
     projected: list[dict[str, Any]] = []
     for row in rows:
         stored = session.get(Finding, row["id"])
-        description = stored.description if stored is not None else str(row["description"])
-        if row["finding_type"] == FindingType.DEPENDENCY_VERSION_INCONSISTENT.value:
-            rewritten = project_inconsistency(description, visible_repos)
-            if rewritten is None:
-                continue
-            description = rewritten
-        row["description"] = description
+        if stored is not None:
+            row["description"] = stored.description
+            row["metadata"] = stored.metadata_json
+        row["evidence"] = evidence.get(row["id"], [])
+        view = project_finding_view(
+            row,
+            scope["visible"],
+            visible_jira=scope["jira"],
+            visible_pages=scope["pages"],
+        )
+        if view is None:
+            continue
+        row["title"] = view["title"]
+        row["description"] = view["description"]
         projected.append(row)
     return projected
 

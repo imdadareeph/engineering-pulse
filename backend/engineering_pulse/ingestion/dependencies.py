@@ -163,24 +163,30 @@ def _cohort(
     return visible
 
 
-def _repository_readers(session: Session) -> dict[str, frozenset[str]]:
+def resource_readers(session: Session, resource_type: str) -> dict[str, frozenset[str]]:
+    """Principals who can read each resource of one type, keyed by resource id."""
     rows = session.execute(
         text(
             """
-            SELECT a.resource_id AS repository, pr.external_id AS external_id
+            SELECT a.resource_id AS resource_id, pr.external_id AS external_id
             FROM access_entries a
             LEFT JOIN principal_groups g
               ON a.principal_id IS NULL AND g.group_name = a.group_name
             JOIN principals pr ON pr.id = COALESCE(a.principal_id, g.principal_id)
             WHERE a.permission = 'read'
-              AND a.resource_type = 'repository'
+              AND a.resource_type = :resource_type
             """
-        )
+        ),
+        {"resource_type": resource_type},
     ).all()
     grouped: dict[str, set[str]] = defaultdict(set)
-    for repository, external_id in rows:
-        grouped[str(repository)].add(str(external_id))
+    for resource_id, external_id in rows:
+        grouped[str(resource_id)].add(str(external_id))
     return {name: frozenset(members) for name, members in grouped.items()}
+
+
+def _repository_readers(session: Session) -> dict[str, frozenset[str]]:
+    return resource_readers(session, "repository")
 
 
 def _as_uuid(value: object) -> UUID:

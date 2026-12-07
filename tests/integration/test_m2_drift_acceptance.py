@@ -1,10 +1,10 @@
 """Milestone 2 acceptance tests: dependency drift, environment config drift, hashed session tokens.
 
-Every test that needs a feature Builder has not shipped yet is ``xfail(strict=True)``.
-Builder removes the marker when the feature lands. A strict xfail that starts passing
-fails CI on purpose, so the marker cannot be forgotten.
+The milestone 2 markers have been removed. These tests are expected to pass.
+A later Delivery or Knowledge test still carries ``xfail(strict=True)`` in the
+answer-key suite; those markers stay until that module exists.
 
-Nothing here changes engine code. Ground truth is described in
+Ground truth is described in
 ``tests/fixtures/qa_org/expected_findings_m2.json`` and the contracts are proposals
 documented in ``tests/TEST_PLAN.md`` (Milestone 2 section).
 
@@ -397,6 +397,36 @@ def test_api_qa_dev_responses_omit_restricted_repo_and_hidden_version(m2: dict[s
     assert report_reads, "GET /api/v1/reports/{id} was not called"
     for response in report_reads:
         assert "svc-orders" in response.text, f"{response.request.url.path} does not mention svc-orders"
+
+
+def test_api_drift_report_hides_vault_metadata_from_dev_and_shows_it_to_security(
+    m2: dict[str, Any], token_dir: Path
+) -> None:
+    """A drift report's metadata, correlation, and evidence must not leak svc-vault to qa-dev."""
+    del token_dir
+    from fastapi.testclient import TestClient
+
+    from engineering_pulse.api.app import app
+    from engineering_pulse.security.session_token import issue_session_token
+
+    client = TestClient(app)
+    window = {"report_type": "drift", "start": "2026-11-01T00:00:00+00:00", "end": WINDOW_END.isoformat()}
+    dev = client.post(
+        "/api/v1/reports/generate",
+        headers={"Authorization": f"Bearer {issue_session_token('qa-dev')}"},
+        json=window,
+    )
+    security = client.post(
+        "/api/v1/reports/generate",
+        headers={"Authorization": f"Bearer {issue_session_token('qa-security')}"},
+        json=window,
+    )
+    assert dev.status_code == 200, dev.text
+    assert security.status_code == 200, security.text
+    assert (dev.json() or {}).get("findings"), "drift report returned no findings for qa-dev"
+    assert VAULT not in dev.text
+    assert not _billing_client_version_in(dev.text, "1.0.0")
+    assert _declares(security.text, VAULT, "1.0.0")
 
 
 # --------------------------------------------------------------------------- environment config drift

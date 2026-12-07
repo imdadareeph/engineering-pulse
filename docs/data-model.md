@@ -75,7 +75,7 @@ Drift does not emit doc-staleness findings. Pages and issues are evidence links 
 - `{key_path} missing in {repository} {profile}`
 - `{key_path} drifted in {repository} {profile} without a ticket`
 
-A finding is omitted when the caller cannot see the finding's repository or any linked evidence row. The window keeps a finding when at least one linked evidence `captured_at` falls inside it. Optional filters are `repository` and `finding_type`.
+A finding is omitted when the caller cannot see the finding's repository or any linked evidence row. Every read path (findings, Change Radar, drift, MCP, cached report reads, the report list, and `drift.json`) projects metadata and rebuilds descriptions from what remains: repositories, declarations, upgrade repos, commits, Jira keys, and evidence. The window keeps a finding when at least one linked evidence `captured_at` falls inside it. Optional filters are `repository` and `finding_type`.
 
 `findings.fingerprint` is stable across runs (`sha256(finding_type + natural key)`). The row is updated in place for severity and last-seen time. It is not duplicated.
 
