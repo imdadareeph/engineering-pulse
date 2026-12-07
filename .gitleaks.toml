@@ -3,14 +3,30 @@ title = "engineering-pulse gitleaks config"
 [extend]
 useDefault = true
 
+# Rule-scoped exemption only. A global path allowlist would hide every secret
+# under tests/fixtures/, including ones the default rules should still report.
 [[rules]]
 id = "engineering-pulse-canary"
 description = "Engineering Pulse canary token. Not a cloud-provider key."
 regex = '''EPCANARY-[A-Za-z0-9]{20,}'''
 keywords = ["EPCANARY"]
 
-[allowlist]
-description = "Planted canaries live only under tests/fixtures/. The same token anywhere else fails this scan."
+[[rules.allowlists]]
+description = "Planted EPCANARY tokens are ignored only under tests/fixtures/."
 paths = [
-    '''(^|/)tests/fixtures/''',
+    '''(?:^|/)tests/fixtures(?:/|$)''',
+]
+
+# The first milestone commit assigned a high-entropy sample to a variable named
+# token in a unit test. That string is gone from the tree. This exemption is
+# that commit and that path only, on the default generic-api-key rule.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Removed unit-test entropy sample in the initial milestone commit."
+condition = "AND"
+commits = ["69e7afb77d47950b565faf89a20ee15176aa0bae"]
+paths = [
+    '''(?:^|/)tests/unit/test_redactor\.py$''',
 ]

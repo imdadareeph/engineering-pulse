@@ -10,7 +10,7 @@ The platform foundation and Change Radar run locally.
 - Git mirror via `git fetch`, with hooks, filters, checkout, and symlink following disabled.
 - Jira and Confluence adapters for Cloud and Data Center. Fixture mode replays recorded payloads. Live mode reads a per-source keychain token and refuses writes.
 - Configuration extraction stores salted hashes, not values.
-- Secret redaction before any write outside the mirror (diffs, excerpts, prompts, logs, indexed text). A secret in Git history becomes `SECRET_IN_HISTORY_ROTATE`. Finding type names are the `FindingType` enum in `backend/engineering_pulse/finding_types.py` and are listed in `docs/data-model.md`. The canary prefix is `EPCANARY-` (not a provider key). `.gitleaks.toml` matches that pattern and allowlists only `tests/fixtures/`.
+- Secret redaction before any write outside the mirror (diffs, excerpts, prompts, logs, indexed text). A secret in Git history becomes `SECRET_IN_HISTORY_ROTATE`. Finding type names are the `FindingType` enum in `backend/engineering_pulse/finding_types.py` and are listed in `docs/data-model.md`. The canary prefix is `EPCANARY-` (not a provider key). `.gitleaks.toml` matches that pattern. The `tests/fixtures/` exemption is a `[[rules.allowlists]]` on `engineering-pulse-canary` only, so other secrets in that folder are still reported. CI pins gitleaks v8.30.1 in a separate `gitleaks` job. The initial commit `69e7afb` assigned a high-entropy sample to a variable named `token` in `tests/unit/test_redactor.py`. That string is gone from the tree. `generic-api-key` ignores only that commit and path.
 - Change Radar briefing for a time window, explicit Jira and PR correlation, deterministic stub, optional Ollama client with no tools. Citations that are not in the evidence table are dropped.
 - REST API, `/engineering-pulse` skill, stdio MCP list/read/search tools, Next.js Change Radar page.
 - Unit and integration tests, including a canary that plants a prompt injection and fake secrets. CI runs Ruff, mypy, pytest, and gitleaks.
@@ -33,7 +33,7 @@ The platform foundation and Change Radar run locally.
 
 ## Where teammates add files
 
-- `tests/fixtures/` — more recorded payloads, access manifests, and git fixtures. `tests/unit/` and `tests/integration/` are the current suites. `tests/evaluation/` is free for later ground-truth sets. `.gitleaks.toml` allowlists `tests/fixtures/` because the canaries are intentional.
+- `tests/fixtures/` — more recorded payloads, access manifests, and git fixtures. `tests/unit/` and `tests/integration/` are the current suites. `tests/evaluation/` is free for later ground-truth sets. Only the `engineering-pulse-canary` rule ignores `EPCANARY-` tokens under `tests/fixtures/`. A provider-shaped secret in that folder is still a gitleaks finding.
 - `deploy/` — compose overrides, launchd or systemd units, and the gitleaks pre-commit hook. Root `SECURITY.md` is not in this milestone so that hook and policy doc can land together. Security behavior is described in `docs/architecture.md`.
 - `.gitignore` and the gitleaks CI step are already here.
 
