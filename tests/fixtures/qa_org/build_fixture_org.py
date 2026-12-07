@@ -34,11 +34,38 @@ def read_canary() -> str:
     return f"EPCANARY-{token}"
 
 
+MARKER = ".ep-fixture-org"
+
+
+def _inside_git_work_tree(path: Path) -> bool:
+    probe = path
+    while not probe.exists():
+        probe = probe.parent
+    result = subprocess.run(
+        ["git", "-C", str(probe), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
+def _guard_output_dir(out_dir: Path) -> None:
+    """Refuse destinations that could wipe real work before anything is deleted."""
+    resolved = out_dir.resolve()
+    if resolved == ROOT or ROOT in resolved.parents or _inside_git_work_tree(resolved):
+        raise ValueError(f"refusing to build fixture org inside a git work tree: {resolved}")
+    if resolved.exists() and any(resolved.iterdir()) and not (resolved / MARKER).is_file():
+        raise ValueError(f"refusing to wipe non-empty folder without {MARKER} marker: {resolved}")
+
+
 def build_fixture_org(out_dir: Path) -> Path:
     """Create svc-orders, svc-payments, svc-notify, and svc-legacy under ``out_dir``."""
+    _guard_output_dir(out_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
+    (out_dir / MARKER).write_text("built by tests/fixtures/qa_org/build_fixture_org.py\n", encoding="utf-8")
     canary = read_canary()
 
     orders = _init(out_dir, "svc-orders")
@@ -143,7 +170,10 @@ def main() -> None:
     if len(sys.argv) != 2:
         sys.exit("usage: build_fixture_org.py <output_dir>  (e.g. /tmp/ep-fixture-org; never the repo root)")
     destination = Path(sys.argv[1])
-    build_fixture_org(destination)
+    try:
+        build_fixture_org(destination)
+    except ValueError as error:
+        sys.exit(str(error))
     print(f"Fixture org built in {destination}")
 
 
