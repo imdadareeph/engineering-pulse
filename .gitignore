@@ -12,9 +12,17 @@ dist/
 build/
 .env
 .env.local
+.env.*
+!.env.example
 data/
+data/session-tokens.json
 var/
+mirrors/
+index/
+logs/
 *.log
+*.db
+.fixture-org/
 dashboard/node_modules/
 dashboard/.next/
 dashboard/out/

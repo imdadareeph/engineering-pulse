@@ -42,7 +42,7 @@ Ingestion is idempotent. A second sync does not insert a second event or finding
 - Connectors are read-only. `ReadOnlyHttpClient` refuses PUT, PATCH, DELETE, and POST except Jira search.
 - Tokens are read from the keychain (`keyring`, service `engineering-pulse`) at call time. Settings and YAML hold the item name only.
 - `prepare_untrusted` redacts, strips instruction-shaped lines, then refuses to continue if a secret pattern remains. Log records pass through the same redactor.
-- Git commands are built in `security/git_safe.py`: `core.hooksPath=/dev/null`, empty LFS filters, `core.symlinks=false`, no `git config`, no checkout. `GIT_CONFIG_NOSYSTEM=1`.
+- Git commands are built in `security/git_safe.py`: `core.hooksPath=/dev/null`, empty LFS filters, `core.symlinks=false`, `fetch.fsckObjects` and `transfer.fsckObjects`, no `git config`, no checkout. `GIT_CONFIG_NOSYSTEM=1`.
 - Untrusted text is not copied into the model prompt. The prompt is counts, classifications, and ids that already exist.
 - Evidence and the audit log have triggers that reject UPDATE and DELETE.
 - Direct dependencies are pinned in `pyproject.toml`.

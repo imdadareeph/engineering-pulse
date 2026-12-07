@@ -30,3 +30,19 @@ commits = ["69e7afb77d47950b565faf89a20ee15176aa0bae"]
 paths = [
     '''(?:^|/)tests/unit/test_redactor\.py$''',
 ]
+
+# Item 7: the default generic-api-key rule also matches an assignment such as
+# api_key = "EPCANARY-...". Exempt that overlap only when BOTH the path is under
+# tests/fixtures/ AND the matched text is an EPCANARY token (condition = "AND").
+# Other secrets under tests/fixtures/ and canaries elsewhere are still reported.
+# Do not replace this with a global path allowlist.
+[[allowlists]]
+description = "EPCANARY canary overlap with generic-api-key, tests/fixtures/ only."
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+    '''(?:^|/)tests/fixtures(?:/|$)''',
+]
+regexes = [
+    '''EPCANARY-[A-Za-z0-9]{20,}''',
+]
