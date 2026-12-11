@@ -18,6 +18,7 @@ from engineering_pulse.analyzers.drift import generate_drift
 from engineering_pulse.db import session_scope
 from engineering_pulse.demo.run import ingest_demo
 from engineering_pulse.llm.ollama import build_model
+from engineering_pulse.llm.registry import base_url_for, model_for_provider
 from engineering_pulse.models import Connector, Finding, Report, Repository, SyncRun
 from engineering_pulse.security.acl import acl_exists_sql, scope_covers, visible_resource_keys
 from engineering_pulse.security.audit import write_audit
@@ -109,6 +110,22 @@ def health(session: Session = Depends(get_session)) -> dict[str, Any]:
         "llm_provider": settings.llm_provider,
         "llm_model": settings.llm_model,
     }
+
+
+@app.get("/api/v1/about")
+def about(session: Session = Depends(get_session), principal: Any = Depends(get_principal)) -> dict[str, Any]:
+    """Read-only model settings. No API keys and no session token."""
+    require_any(session, principal, "data:read")
+    from engineering_pulse.llm.registry import public_llm_status
+
+    status = public_llm_status(get_settings())
+    write_audit(
+        principal_id=principal.id,
+        action="query",
+        resource_type="about",
+        detail={"provider": status["llm_provider"]},
+    )
+    return status
 
 
 @app.get("/api/v1/sources")
@@ -403,7 +420,15 @@ def generate_report(
         )
     else:
         settings = get_settings()
-        model = build_model(settings.llm_provider, settings.llm_model, settings.ollama_base_url)
+        base_url = base_url_for(settings.llm_provider, settings)
+        model = build_model(
+            settings.llm_provider,
+            model_for_provider(settings.llm_provider, settings),
+            base_url,
+            allow_remote=settings.allow_remote_llm,
+            principal_id=principal.id,
+            session=session,
+        )
         report = generate_change_radar(
             session,
             principal_id=principal.id,

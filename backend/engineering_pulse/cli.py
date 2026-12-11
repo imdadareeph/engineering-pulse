@@ -13,6 +13,7 @@ from engineering_pulse.analyzers.drift import generate_drift
 from engineering_pulse.db import session_scope
 from engineering_pulse.demo.run import ingest_demo
 from engineering_pulse.llm.ollama import build_model
+from engineering_pulse.llm.registry import base_url_for, model_for_provider
 from engineering_pulse.security.authz import principal_by_external_id
 from engineering_pulse.security.keychain import configure_keyring, get_or_create_db_password
 from engineering_pulse.security.logging import install_redacting_logs
@@ -114,7 +115,6 @@ def main(argv: list[str] | None = None) -> None:
 
     issue_session_token(args.principal)
     start, end, label = resolve_window(days=args.days, window=args.window)
-    model = build_model(settings.llm_provider, settings.llm_model, settings.ollama_base_url)
     with session_scope(settings) as session:
         principal = principal_by_external_id(session, args.principal)
         if principal is None:
@@ -141,6 +141,15 @@ def main(argv: list[str] | None = None) -> None:
             report = generate_drift(session, **common)
             filename = "drift.json"
         else:
+            base_url = base_url_for(settings.llm_provider, settings)
+            model = build_model(
+                settings.llm_provider,
+                model_for_provider(settings.llm_provider, settings),
+                base_url,
+                allow_remote=settings.allow_remote_llm,
+                principal_id=principal.id,
+                session=session,
+            )
             report = generate_change_radar(session, model=model, **common)
             filename = "latest.json"
         scope = load_caller_scope(session, principal.id)

@@ -78,7 +78,7 @@ Legend: **Enforced** means code or CI on `main` does it. **Policy** means an ope
 
 - **Policy.** FileVault is on. It covers the Docker volume, the Git mirrors, `data/` and backups on the disk. Optionally add an encrypted APFS volume or `pgcrypto` columns for residual sensitive fields.
 - **Enforced.** Tokens are not stored in Postgres. Only the session-token file (3.2) is a plain-text store, mode `0600`.
-- **Policy.** No source content is sent to a hosted LLM API.
+- **Policy.** No source content is sent to a hosted LLM API unless `PULSE_ALLOW_REMOTE_LLM=true` and `PULSE_LLM_PROVIDER` names that provider. See [deploy/README.md](deploy/README.md) for what can leave the machine.
 
 ### 3.4 Prompt injection
 
@@ -95,7 +95,10 @@ Legend: **Enforced** means code or CI on `main` does it. **Policy** means an ope
 
 ### 3.6 Network exfiltration
 
-- **Enforced.** Ollama's default base URL is `http://127.0.0.1:11434`. Postgres and the dashboard publish only on `127.0.0.1`.
+- **Enforced.** Ollama's default base URL is `http://127.0.0.1:11434`. Postgres and the dashboard publish only on `127.0.0.1`. Cloud model hosts are an allowlist (`api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, `api.x.ai`, `api.groq.com`, and loopback for a local OpenAI-compatible server). Any other host is refused.
+- **Enforced.** A cloud provider, including `claude_cli`, does nothing until it is selected and `PULSE_ALLOW_REMOTE_LLM=true`. Each HTTP provider uses its own https host and port. Loopback may use http. Redirects are not followed.
+- **Enforced.** Restricted scopes (a reader set narrower than another scope) leave as counts and severities only: no page ids, config key paths, commit SHAs, or repository names, even for a caller who can see them. `PULSE_REMOTE_RESTRICTED_DETAIL_SCOPES` is a comma-separated opt-in, empty by default. A listed scope is sent in full only when the caller's ACL already allows it. The banner names those scopes.
+- **Enforced.** The only built-in tripwire is `EPCANARY-`, matched case-insensitively in dict keys, values, and free text. A hit refuses the send. Tests may add markers with `PULSE_RESTRICTED_MARKERS`. The audit row is written after that check and before the send. It stores provider, model, requester, timestamp, payload SHA-256, and `scopes_sent_in_full`. It does not store the payload.
 - **Policy.** Egress allowlist (pf and/or LuLu) limited to the configured source API hosts, with outbound calls logged. See [deploy/README.md](deploy/README.md). This is host configuration, not code.
 
 ### 3.7 Hostile Git content

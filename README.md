@@ -28,6 +28,8 @@ keyring set engineering-pulse confluence-arch-token
 
 On a machine without a keyring daemon, `PULSE_KEYRING=memory` keeps secrets in the process only. Do not put tokens in `.env` or YAML.
 
+`PULSE_LLM_PROVIDER` selects the briefing model. `stub` and `ollama` stay on this machine. `ollama` is the local model path (default model `Qwen4-35B-A3B`, base URL `http://127.0.0.1:11434`). A Claude Pro or Max subscription works through `claude_cli`: install the Claude Code CLI, log in, and set `PULSE_LLM_PROVIDER=claude_cli`. That adapter does not take an API key; it runs `claude` with every tool disabled. The `anthropic` adapter is separate and needs an API key in the keychain item `anthropic-api-key` or `PULSE_ANTHROPIC_API_KEY`. `openai`, `gemini`, and `openai_compatible` (OpenRouter, xAI, Groq, LM Studio, vLLM, llama.cpp server) are the same: keychain or `PULSE_*_API_KEY`, never a config file. Any of those cloud providers also requires `PULSE_ALLOW_REMOTE_LLM=true`. Embeddings stay on Ollama (`PULSE_EMBED_PROVIDER=ollama`, `PULSE_EMBED_MODEL`) and a change of model or dimension must re-embed; the store refuses to mix them.
+
 The API listens on `127.0.0.1:8080` and requires `Authorization: Bearer` with a local session token. The raw token is stored in the OS keychain. The mode-0600 file stores only the SHA-256 of the token and the server looks the principal up by that hash. `X-Pulse-Principal` is not a credential. Postgres in Compose binds to `127.0.0.1` and refuses to start without `PULSE_DB_PASSWORD` (`make up` loads it from keychain item `db-password`). The stdio MCP adapter reads `PULSE_SESSION_TOKEN` and does not open a port.
 
 ```bash

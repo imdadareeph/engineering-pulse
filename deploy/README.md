@@ -68,7 +68,7 @@ export OLLAMA_HOST=127.0.0.1:11434
 ollama serve
 ```
 
-If you use the Ollama app or a Launch Agent, set `OLLAMA_HOST` in that service's environment so it cannot listen on `0.0.0.0`. The engine must not call a hosted LLM API.
+If you use the Ollama app or a Launch Agent, set `OLLAMA_HOST` in that service's environment so it cannot listen on `0.0.0.0`. Hosted model APIs stay off unless you set `PULSE_ALLOW_REMOTE_LLM=true` and name the provider.
 
 ## 5. API session tokens
 
@@ -85,11 +85,29 @@ The dashboard needs `PULSE_SESSION_TOKEN` in its environment. Start it only on a
 
 ## 6. What never leaves the machine
 
-- Source content (code, diffs, tickets, pages), the index, embeddings, reports, prompts and logs.
-- Tokens, the database password and session tokens.
-- Model inference: Ollama is local and the engine calls no hosted model.
+With the `stub` or `ollama` provider:
 
-The only intended outbound connections are HTTPS to the configured Git, Jira and Confluence hosts. Connectors are read-only. The engine refuses PUT, PATCH, DELETE and any POST except Jira's search endpoint.
+- Source content (code, diffs, tickets, pages), the index, embeddings, reports, prompts and logs.
+- Tokens, the database password, session tokens, and model API keys.
+- Model inference stays on this machine. Ollama is local. The engine does not call a hosted model.
+
+The only intended outbound connections in that mode are HTTPS to the configured Git, Jira and Confluence hosts. Connectors are read-only. The engine refuses PUT, PATCH, DELETE and any POST except Jira's search endpoint.
+
+### When a cloud provider is enabled
+
+Set `PULSE_LLM_PROVIDER` to `anthropic`, `openai`, `gemini`, `openai_compatible`, or `claude_cli`, and set `PULSE_ALLOW_REMOTE_LLM=true`. Until both are set, those providers do not run. `claude_cli` is one of those switches: the local `claude` binary sends the prompt to Anthropic. Each HTTP provider uses its own https host, not the Ollama address.
+
+What can leave, and only to that provider's allowlisted host:
+
+- The redacted briefing prompt: counts, classifications, and ids the caller is allowed to see. Secrets are replaced. `svc-vault`, `SEC-7`, `ENG-7777`, and `EPCANARY-` markers are removed before the request is built.
+- The provider name and model name are recorded locally. The audit log stores a SHA-256 of the exact payload, the requester, and the timestamp. It does not store the payload or the API key.
+
+What still does not leave:
+
+- Raw source, diffs, config values, the database password, session tokens, and API keys (the key is a request header on this machine, not a field in the stored payload).
+- Embeddings. `PULSE_EMBED_PROVIDER` stays `ollama`. The vector row stores the embedding model name and dimension and refuses a mix, so a cloud chat model does not re-embed the index.
+
+`claude_cli` runs the local `claude` binary with tools disabled (`--disallowedTools "*"`, `--permission-mode dontAsk`), `--strict-mcp-config`, an empty MCP config, and either `--safe-mode` or `--setting-sources` with no user, project, or local settings. It does not use `--bare`. The prompt is on stdin and the working directory is an empty temp directory. It does not read `PULSE_ANTHROPIC_API_KEY`. Restricted scopes are sent as counts and severities unless named in `PULSE_REMOTE_RESTRICTED_DETAIL_SCOPES`.
 
 ## 7. Egress allowlist (host configuration)
 

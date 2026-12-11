@@ -10,6 +10,8 @@ export default function HomePage() {
         <Link href="/change-radar">Open Change Radar</Link>
         {" · "}
         <Link href="/drift">Open Drift</Link>
+        {" · "}
+        <Link href="/settings">Settings</Link>
       </p>
     </main>
   );

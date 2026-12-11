@@ -1,4 +1,4 @@
-import { EvidenceList, Filters, FINDING_TYPES, Nav, firstParam, loadReport } from "../ui";
+import { AnswerLabel, EvidenceList, Filters, FINDING_TYPES, Nav, firstParam, loadReport } from "../ui";
 
 type Briefing = {
   summary?: string;
@@ -10,6 +10,7 @@ type Briefing = {
   secret_exposure?: { severity: string; title: string }[];
   findings?: { finding_type: string; title: string; repository?: string }[];
   evidence_references?: string[];
+  model?: { provider?: string; model?: string };
 };
 
 export default async function ChangeRadarPage({
@@ -50,6 +51,7 @@ export default async function ChangeRadarPage({
       {briefing.summary ? (
         <section className="card">
           <h2>Summary</h2>
+          <AnswerLabel provider={briefing.model?.provider} model={briefing.model?.model} />
           <p>{briefing.summary}</p>
           <p>{briefing.change_count ?? 0} commits in the window.</p>
         </section>
