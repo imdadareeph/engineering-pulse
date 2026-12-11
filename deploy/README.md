@@ -85,7 +85,7 @@ The dashboard needs `PULSE_SESSION_TOKEN` in its environment. Start it only on a
 
 ## 6. What never leaves the machine
 
-With the default `stub` or `ollama` provider, and with `claude_cli` not selected:
+With the `stub` or `ollama` provider:
 
 - Source content (code, diffs, tickets, pages), the index, embeddings, reports, prompts and logs.
 - Tokens, the database password, session tokens, and model API keys.
@@ -95,7 +95,7 @@ The only intended outbound connections in that mode are HTTPS to the configured 
 
 ### When a cloud provider is enabled
 
-Set `PULSE_LLM_PROVIDER` to `anthropic`, `openai`, `gemini`, or `openai_compatible` and `PULSE_ALLOW_REMOTE_LLM=true`. Until both are set, those providers do not run.
+Set `PULSE_LLM_PROVIDER` to `anthropic`, `openai`, `gemini`, `openai_compatible`, or `claude_cli`, and set `PULSE_ALLOW_REMOTE_LLM=true`. Until both are set, those providers do not run. `claude_cli` is one of those switches: the local `claude` binary sends the prompt to Anthropic. Each HTTP provider uses its own https host, not the Ollama address.
 
 What can leave, and only to that provider's allowlisted host:
 
@@ -107,7 +107,7 @@ What still does not leave:
 - Raw source, diffs, config values, the database password, session tokens, and API keys (the key is a request header on this machine, not a field in the stored payload).
 - Embeddings. `PULSE_EMBED_PROVIDER` stays `ollama`. The vector row stores the embedding model name and dimension and refuses a mix, so a cloud chat model does not re-embed the index.
 
-`claude_cli` is not that cloud switch. It runs the local `claude` binary with tools disabled, in an empty temp directory, prompt on stdin. The binary uses the existing Claude subscription login and can send the same redacted prompt to Anthropic. It does not read `PULSE_ANTHROPIC_API_KEY`. The `anthropic` provider is the one that needs a separate API key.
+`claude_cli` runs the local `claude` binary with tools disabled (`--disallowedTools "*"`, `--permission-mode dontAsk`), `--strict-mcp-config`, an empty MCP config, and either `--safe-mode` or `--setting-sources` with no user, project, or local settings. It does not use `--bare`. The prompt is on stdin and the working directory is an empty temp directory. It does not read `PULSE_ANTHROPIC_API_KEY`. Restricted scopes are sent as counts and severities unless named in `PULSE_REMOTE_RESTRICTED_DETAIL_SCOPES`.
 
 ## 7. Egress allowlist (host configuration)
 

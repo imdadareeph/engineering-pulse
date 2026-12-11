@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     ollama_base_url: str = "http://127.0.0.1:11434"
     allow_remote_llm: bool = False
+    claude_model: str = ""
+    # Comma-separated scope ids that may leave in full when a remote provider is on.
+    remote_restricted_detail_scopes: str = ""
+    # Extra tripwire markers. EPCANARY- is always included.
+    restricted_markers: str = ""
     embed_provider: str = "ollama"
     embed_model: str = "nomic-embed-text"
     sync_interval_minutes: int = 60

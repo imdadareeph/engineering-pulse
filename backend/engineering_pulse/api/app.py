@@ -18,6 +18,7 @@ from engineering_pulse.analyzers.drift import generate_drift
 from engineering_pulse.db import session_scope
 from engineering_pulse.demo.run import ingest_demo
 from engineering_pulse.llm.ollama import build_model
+from engineering_pulse.llm.registry import base_url_for, model_for_provider
 from engineering_pulse.models import Connector, Finding, Report, Repository, SyncRun
 from engineering_pulse.security.acl import acl_exists_sql, scope_covers, visible_resource_keys
 from engineering_pulse.security.audit import write_audit
@@ -419,10 +420,10 @@ def generate_report(
         )
     else:
         settings = get_settings()
-        base_url = settings.llm_base_url or settings.ollama_base_url
+        base_url = base_url_for(settings.llm_provider, settings)
         model = build_model(
             settings.llm_provider,
-            settings.llm_model,
+            model_for_provider(settings.llm_provider, settings),
             base_url,
             allow_remote=settings.allow_remote_llm,
             principal_id=principal.id,

@@ -16,16 +16,45 @@ from engineering_pulse.llm.remote import RemoteChatModel
 from engineering_pulse.llm.stub import StubModel
 
 
+def model_for_provider(provider: str, settings: Any) -> str:
+    """Use PULSE_LLM_MODEL. Do not pass the Ollama default name to claude."""
+    name = str(settings.llm_model)
+    if provider == "claude_cli" and name == "Qwen4-35B-A3B":
+        specific = str(getattr(settings, "claude_model", "") or "")
+        return specific
+    return name
+
+
+def base_url_for(provider: str, settings: Any) -> str:
+    """Official https endpoint for each cloud provider. Only ollama uses the ollama URL."""
+    explicit = str(settings.llm_base_url or "").strip()
+    if provider == "ollama":
+        return explicit or str(settings.ollama_base_url)
+    if provider == "anthropic":
+        return explicit or DEFAULT_ANTHROPIC
+    if provider == "openai":
+        return explicit or DEFAULT_OPENAI
+    if provider == "gemini":
+        return explicit or DEFAULT_GEMINI
+    return explicit
+
+
+def remote_full_scopes(settings: Any) -> list[str]:
+    raw = str(getattr(settings, "remote_restricted_detail_scopes", "") or "")
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
 def public_llm_status(settings: Any) -> dict[str, Any]:
     """Fields safe to show in the dashboard. Never includes keys or tokens."""
     provider = str(settings.llm_provider)
     remote = provider in REMOTE_PROVIDERS and bool(settings.allow_remote_llm)
     return {
         "llm_provider": provider,
-        "llm_model": str(settings.llm_model),
+        "llm_model": model_for_provider(provider, settings) or "unset",
         "embed_provider": str(settings.embed_provider),
         "embed_model": str(settings.embed_model),
         "remote_llm_enabled": remote,
+        "remote_full_scopes": remote_full_scopes(settings) if remote else [],
     }
 
 

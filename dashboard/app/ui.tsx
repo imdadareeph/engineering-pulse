@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { remoteBannerText } from "./banner-text.mjs";
 
 export const FINDING_TYPES = [
   "DEPENDENCY_VERSION_INCONSISTENT",
@@ -101,6 +102,7 @@ export type LlmAbout = {
   embed_provider?: string;
   embed_model?: string;
   remote_llm_enabled?: boolean;
+  remote_full_scopes?: string[];
   detail?: string;
 };
 
@@ -138,14 +140,11 @@ export async function RemoteBanner() {
   } catch {
     return null;
   }
-  if (!about.remote_llm_enabled) {
+  const text = remoteBannerText(about);
+  if (!text) {
     return null;
   }
-  return (
-    <p className="banner">
-      Redacted, access-filtered data leaves this Mac. Active cloud provider: {about.llm_provider}.
-    </p>
-  );
+  return <p className="banner">{text}</p>;
 }
 
 const api = process.env.NEXT_PUBLIC_PULSE_API ?? "http://127.0.0.1:8080";
