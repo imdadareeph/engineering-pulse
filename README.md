@@ -35,7 +35,7 @@ make api
 make worker   # scheduled sync and access-list resync
 ```
 
-The optional dashboard is `dashboard/` (Next.js). It is not part of `make up`.
+The optional dashboard is `dashboard/` (Next.js). It is not part of `make up`. It serves Overview, Change Radar, Drift, and Chat.
 
 ```bash
 cd dashboard && npm install && npm run dev

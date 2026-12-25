@@ -1,16 +1,5 @@
-import { EvidenceList, Filters, FINDING_TYPES, Nav, firstParam, loadReport } from "../ui";
-
-type Briefing = {
-  summary?: string;
-  detail?: string;
-  change_count?: number;
-  window?: { label?: string; start?: string; end?: string };
-  jira_correlation?: { jira_key: string; revision: string; pull_request?: string }[];
-  configuration_changes?: { path: string; key_path: string; change_type: string }[];
-  secret_exposure?: { severity: string; title: string }[];
-  findings?: { finding_type: string; title: string; repository?: string }[];
-  evidence_references?: string[];
-};
+import { EvidenceList, Filters, FindingChip, PageHeader, StatusChip } from "../components/ui";
+import { FINDING_TYPES, firstParam, formatWindow, loadReport, type RadarBriefing } from "../lib/reports";
 
 export default async function ChangeRadarPage({
   searchParams,
@@ -20,9 +9,9 @@ export default async function ChangeRadarPage({
   const days = firstParam(searchParams, "days", "30");
   const repository = firstParam(searchParams, "repository");
   const findingType = firstParam(searchParams, "finding_type");
-  let briefing: Briefing;
+  let briefing: RadarBriefing;
   try {
-    briefing = (await loadReport("change_radar", days, repository, findingType)) as Briefing;
+    briefing = (await loadReport("change_radar", days, repository, findingType)) as RadarBriefing;
   } catch {
     briefing = { detail: "The Engineering Pulse API is not reachable on port 8080." };
   }
@@ -38,67 +27,96 @@ export default async function ChangeRadarPage({
 
   return (
     <main>
-      <Nav current="radar" />
-      <p className="muted">Engineering Pulse · local</p>
-      <h1>Change Radar</h1>
-      <p className="muted">
-        {briefing.window?.label ?? `last ${days} days`}
-        {briefing.window?.start ? ` · ${briefing.window.start} to ${briefing.window.end}` : ""}
-      </p>
+      <PageHeader
+        eyebrow="Engineering Pulse · local"
+        title="Change Radar"
+        subtitle={`${briefing.window?.label ?? `last ${days} days`}${
+          briefing.window?.start ? ` · ${formatWindow(briefing.window.start)} to ${formatWindow(briefing.window.end)}` : ""
+        }`}
+      />
       <Filters days={days} repository={repository} findingType={findingType} types={FINDING_TYPES} />
-      {briefing.detail ? <p>{briefing.detail}</p> : null}
+      {briefing.detail ? (
+        <div className="alert alert-error" role="status">
+          <strong>Could not load the live briefing.</strong>
+          <p>{briefing.detail}</p>
+        </div>
+      ) : null}
       {briefing.summary ? (
-        <section className="card">
-          <h2>Summary</h2>
+        <section className="card card-static" style={{ marginTop: 24 }}>
+          <div className="chip-row">
+            <StatusChip kind="active">Briefing</StatusChip>
+            <span className="chip">{briefing.change_count ?? 0} commits</span>
+          </div>
+          <h2 className="text-h2" style={{ marginTop: 12 }}>
+            Summary
+          </h2>
           <p>{briefing.summary}</p>
-          <p>{briefing.change_count ?? 0} commits in the window.</p>
         </section>
       ) : null}
-      <section className="card">
-        <h2>Findings</h2>
-        <ul>
-          {findings.map((finding) => (
-            <li key={`${finding.finding_type}-${finding.title}`}>
-              <code>{finding.finding_type}</code> {finding.repository ? `${finding.repository}: ` : ""}
-              {finding.title}
-            </li>
-          ))}
-        </ul>
+      <section className="card card-static" style={{ marginTop: 24 }}>
+        <h2 className="text-h2">Findings</h2>
+        {findings.length === 0 ? (
+          <div className="empty-state" style={{ marginTop: 16 }}>
+            No findings match these filters. Try a wider window or clear the repository field.
+          </div>
+        ) : (
+          <ul className="list" style={{ marginTop: 16 }}>
+            {findings.map((finding) => (
+              <li key={`${finding.finding_type}-${finding.title}`}>
+                <FindingChip type={finding.finding_type} />
+                <span>
+                  {finding.repository ? `${finding.repository}: ` : ""}
+                  {finding.title}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
-      <section className="card">
-        <h2>Jira correlation</h2>
-        <ul>
+      <section className="card card-static" style={{ marginTop: 24 }}>
+        <h2 className="text-h2">Jira correlation</h2>
+        <ul className="list" style={{ marginTop: 16 }}>
           {(briefing.jira_correlation ?? []).map((link) => (
             <li key={`${link.jira_key}-${link.revision}`}>
-              {link.jira_key} ← {link.revision.slice(0, 12)}
-              {link.pull_request ? ` via ${link.pull_request}` : ""}
+              <span className="chip chip-active">{link.jira_key}</span>
+              <code>{link.revision.slice(0, 12)}</code>
+              {link.pull_request ? <span className="chip">{link.pull_request}</span> : null}
             </li>
           ))}
         </ul>
       </section>
-      <section className="card">
-        <h2>Configuration</h2>
-        <ul>
+      <section className="card card-static" style={{ marginTop: 24 }}>
+        <h2 className="text-h2">Configuration</h2>
+        <ul className="list" style={{ marginTop: 16 }}>
           {(briefing.configuration_changes ?? []).map((change) => (
             <li key={`${change.path}-${change.key_path}-${change.change_type}`}>
-              {change.path} {change.key_path} {change.change_type}
+              <code>{change.key_path}</code>
+              <span>{change.path}</span>
+              <span className="chip">{change.change_type}</span>
             </li>
           ))}
         </ul>
       </section>
-      <section className="card">
-        <h2>Secret exposure</h2>
-        <ul>
-          {(briefing.secret_exposure ?? []).map((finding) => (
-            <li key={finding.title} className="critical">
-              {finding.severity}: {finding.title}
-            </li>
-          ))}
-        </ul>
+      <section className="card card-static" style={{ marginTop: 24 }}>
+        <h2 className="text-h2">Secret exposure</h2>
+        {(briefing.secret_exposure ?? []).length === 0 ? (
+          <p className="muted">No secret-exposure findings in this view.</p>
+        ) : (
+          <ul className="list" style={{ marginTop: 16 }}>
+            {(briefing.secret_exposure ?? []).map((finding, index) => (
+              <li key={`${finding.severity}-${finding.title}-${index}`}>
+                <StatusChip kind="warning">{finding.severity}</StatusChip>
+                {finding.title}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
-      <section className="card">
-        <h2>Evidence</h2>
-        <EvidenceList uris={briefing.evidence_references ?? []} />
+      <section className="card card-static" style={{ marginTop: 24 }}>
+        <h2 className="text-h2">Evidence</h2>
+        <div style={{ marginTop: 16 }}>
+          <EvidenceList uris={briefing.evidence_references ?? []} />
+        </div>
       </section>
     </main>
   );
