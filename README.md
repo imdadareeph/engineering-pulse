@@ -41,13 +41,39 @@ The optional dashboard is `dashboard/` (Next.js). It is not part of `make up`. I
 cd dashboard && npm install && npm run dev
 ```
 
+## Dashboard Screenshots
+
+Landing page hero and overview, with navbar, sidebar, and live demo metrics.
+
+![Landing page hero and overview](docs/screenshots/01-landing-hero.png)
+
+Module cards, recent highlights, connected sources, and footer links.
+
+![Module cards and footer](docs/screenshots/02-landing-footer.png)
+
+Change Radar briefing, filters, and findings from the local API.
+
+![Change Radar](docs/screenshots/03-change-radar.png)
+
+Drift findings for missing config keys and disagreeing dependency versions.
+
+![Drift](docs/screenshots/04-drift.png)
+
+Chat workspace with history, type chips, and a grounded conversation.
+
+![Chat workspace with history, types, and grounded conversation](docs/screenshots/05-chat-workspace.png)
+
+Chat search and the new-chat name and type flow.
+
+![Chat search and new chat flow](docs/screenshots/06-chat-new-and-search.png)
+
 ## Layout
 
 - `backend/engineering_pulse/` — FastAPI modular monolith, connectors, Change Radar, security controls
 - `skill/engineering-pulse/SKILL.md` — `/engineering-pulse` agent skill
 - `tests/fixtures/` — recorded payloads and the demo organization. Extend this tree for new fixtures.
 - `deploy/` — local deployment guide (loopback binds, keychain secrets, egress, backups). Threat model and reporting: `SECURITY.md`
-- `docs/` — architecture, data model, and security notes in `docs/architecture.md`
+- `docs/` — architecture, data model, security notes in `docs/architecture.md`, and dashboard screenshots in `docs/screenshots/`
 
 ## Tests
 
