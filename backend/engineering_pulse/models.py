@@ -382,5 +382,7 @@ class Embedding(Base):
     evidence_id: Mapped[UUID] = mapped_column(ForeignKey("evidence.id"))
     collection: Mapped[str] = mapped_column(Text)
     content_hash: Mapped[str] = mapped_column(Text)
+    embed_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embed_dimensions: Mapped[int | None] = mapped_column(nullable=True)
     acl_resource_type: Mapped[str] = mapped_column(Text)
     acl_resource_id: Mapped[str] = mapped_column(Text)

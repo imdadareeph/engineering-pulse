@@ -2,6 +2,8 @@ import "./globals.css";
 import type { ReactNode } from "react";
 import { Fredoka, Nunito, Roboto_Mono } from "next/font/google";
 import { AppShell } from "./components/AppShell";
+import { remoteBannerText } from "./banner-text.mjs";
+import { loadAbout } from "./lib/llm";
 import { loadPulseStatus } from "./lib/reports";
 
 const fredoka = Fredoka({
@@ -32,10 +34,18 @@ export const metadata = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const status = await loadPulseStatus();
+  let banner: string | null = null;
+  try {
+    banner = remoteBannerText(await loadAbout());
+  } catch {
+    banner = null;
+  }
   return (
     <html lang="en" className={`${fredoka.variable} ${nunito.variable} ${robotoMono.variable}`}>
       <body>
-        <AppShell status={status}>{children}</AppShell>
+        <AppShell status={status} banner={banner}>
+          {children}
+        </AppShell>
       </body>
     </html>
   );

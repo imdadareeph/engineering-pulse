@@ -233,3 +233,19 @@ export function IconClose(props: IconProps) {
     </Icon>
   );
 }
+
+export function IconSettings(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3.5v2.2" />
+      <path d="M12 18.3v2.2" />
+      <path d="M3.5 12h2.2" />
+      <path d="M18.3 12h2.2" />
+      <path d="m6.1 6.1 1.6 1.6" />
+      <path d="m16.3 16.3 1.6 1.6" />
+      <path d="m17.9 6.1-1.6 1.6" />
+      <path d="m7.7 16.3-1.6 1.6" />
+    </Icon>
+  );
+}

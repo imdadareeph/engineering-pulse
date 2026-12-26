@@ -35,6 +35,7 @@ export type RadarBriefing = {
   findings?: RadarFinding[];
   evidence_references?: string[];
   dependency_changes?: { coordinate?: string; new_version?: string; old_version?: string }[];
+  model?: { provider?: string; model?: string };
 };
 
 export type DriftEvidence = { uri: string; source_type: string; resource_id: string };
@@ -70,6 +71,7 @@ export type DriftReport = {
   window?: { label?: string; start?: string; end?: string };
   findings?: DriftFinding[];
   evidence_references?: string[];
+  model?: { provider?: string; model?: string };
 };
 
 export type PulseStatus = {

@@ -12,8 +12,12 @@ from sqlalchemy.orm import Session
 
 from engineering_pulse.finding_types import FindingType
 from engineering_pulse.ingestion.store import add_observation, upsert_finding
+from engineering_pulse.llm.allowlist import REMOTE_PROVIDERS
 from engineering_pulse.llm.base import LanguageModel
+from engineering_pulse.llm.claude_cli import ClaudeCliError, ClaudeToolsError
 from engineering_pulse.llm.facts import build_facts, deterministic_summary
+from engineering_pulse.llm.guard import GuardedModel, ProviderPayloadError, RemoteLLMDisabled
+from engineering_pulse.llm.restricted import opted_in_scopes, restricted_scope_ids, summarize_remote_facts
 from engineering_pulse.models import AnalysisRun, Evidence, Finding, JiraIssue, Report, ReportFinding
 from engineering_pulse.scoring import CONFIDENCE_DIRECT, score_change
 from engineering_pulse.security.acl import acl_exists_sql
@@ -151,6 +155,20 @@ def generate_change_radar(
         classifications=classifications,
         allowed_ids=allowed_ids,
     )
+    full_scopes = sorted(
+        {str(item["acl_resource_id"]) for item in commits + events if item.get("acl_resource_id")}
+    )
+    if getattr(model, "provider", "") in REMOTE_PROVIDERS:
+        facts, full_scopes = summarize_remote_facts(
+            facts=facts,
+            commits=commits,
+            events=events,
+            findings=findings,
+            restricted=restricted_scope_ids(session),
+            opted_in=opted_in_scopes(),
+        )
+    if isinstance(model, GuardedModel):
+        model.scopes_sent_in_full = full_scopes
     summary, narrative_source, flagged = _narrate(session, model, facts, principal_id)
     assert_no_secrets(summary, context="radar-summary")
     assert_no_secrets(canonical_json(facts), context="radar-facts")
@@ -236,7 +254,7 @@ def generate_change_radar(
         "evidence_references": evidence_refs,
         "flagged_citations": flagged,
         "sync_completeness": {"status": "complete"},
-        "model": {"provider": model.provider, "model": model.model_name},
+        "model": _reported_model(model, narrative_source),
     }
     content = project_report_content(
         content,
@@ -440,6 +458,12 @@ def _allowed_ids(
     return unique
 
 
+def _reported_model(model: LanguageModel, narrative_source: str) -> dict[str, str]:
+    if narrative_source == "deterministic_fallback":
+        return {"provider": "deterministic", "model": "fallback"}
+    return {"provider": model.provider, "model": model.model_name or "unset"}
+
+
 def _narrate(
     session: Session,
     model: LanguageModel,
@@ -449,6 +473,8 @@ def _narrate(
     fallback = deterministic_summary(facts)
     try:
         raw = model.brief(facts)
+    except (ClaudeCliError, ClaudeToolsError, RemoteLLMDisabled, ProviderPayloadError):
+        raise
     except Exception:
         return fallback, "deterministic_fallback", []
     parsed = _parse_json(raw)

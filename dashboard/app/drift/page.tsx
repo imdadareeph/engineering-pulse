@@ -1,3 +1,4 @@
+import { AnswerLabel } from "../components/llm";
 import { EvidenceList, Filters, FindingChip, PageHeader, StatusChip } from "../components/ui";
 import { DRIFT_TYPES, firstParam, formatWindow, listOrNone, loadReport, type DriftReport } from "../lib/reports";
 
@@ -39,6 +40,7 @@ export default async function DriftPage({
           <h2 className="text-h2" style={{ marginTop: 12 }}>
             Summary
           </h2>
+          <AnswerLabel provider={report.model?.provider} model={report.model?.model} />
           <p>{report.summary}</p>
         </section>
       ) : null}

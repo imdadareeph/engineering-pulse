@@ -737,6 +737,15 @@ h1.text-h3,
   font-weight: 700;
 }
 
+.banner {
+  margin: 0;
+  padding: 12px 24px;
+  background: var(--surface-highlight);
+  color: var(--chip-new-text);
+  border-bottom: 2px solid var(--color-warning);
+  font-weight: 700;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;

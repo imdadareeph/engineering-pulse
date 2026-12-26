@@ -14,6 +14,7 @@ import {
   IconPulse,
   IconRadar,
   IconRepo,
+  IconSettings,
   IconShield,
 } from "./icons";
 
@@ -22,6 +23,7 @@ const MAIN_NAV = [
   { href: "/change-radar", label: "Change Radar", icon: IconRadar },
   { href: "/drift", label: "Drift", icon: IconDrift },
   { href: "/chat", label: "AI Chat", icon: IconChat },
+  { href: "/settings", label: "Settings", icon: IconSettings },
 ] as const;
 
 const QUICK_LINKS = [
@@ -42,9 +44,11 @@ function isActive(pathname: string, href: string): boolean {
 export function AppShell({
   children,
   status,
+  banner,
 }: {
   children: ReactNode;
   status: PulseStatus;
+  banner?: string | null;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -52,6 +56,11 @@ export function AppShell({
 
   return (
     <div className="app-shell">
+      {banner ? (
+        <p className="banner" role="status">
+          {banner}
+        </p>
+      ) : null}
       <header className="navbar">
         <button
           className="icon-btn"
@@ -158,6 +167,7 @@ function ChatFooter() {
       <Link href="/change-radar">Change Radar</Link>
       <Link href="/drift">Drift</Link>
       <Link href="/chat">Chat</Link>
+      <Link href="/settings">Settings</Link>
       <a href="https://github.com/imdadareeph/engineering-pulse">GitHub Repo</a>
     </footer>
   );
@@ -189,6 +199,9 @@ function Footer() {
             </li>
             <li>
               <Link href="/chat">Chat</Link>
+            </li>
+            <li>
+              <Link href="/settings">Settings</Link>
             </li>
           </ul>
         </div>

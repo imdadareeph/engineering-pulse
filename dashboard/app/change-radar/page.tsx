@@ -1,3 +1,4 @@
+import { AnswerLabel } from "../components/llm";
 import { EvidenceList, Filters, FindingChip, PageHeader, StatusChip } from "../components/ui";
 import { FINDING_TYPES, firstParam, formatWindow, loadReport, type RadarBriefing } from "../lib/reports";
 
@@ -50,6 +51,7 @@ export default async function ChangeRadarPage({
           <h2 className="text-h2" style={{ marginTop: 12 }}>
             Summary
           </h2>
+          <AnswerLabel provider={briefing.model?.provider} model={briefing.model?.model} />
           <p>{briefing.summary}</p>
         </section>
       ) : null}

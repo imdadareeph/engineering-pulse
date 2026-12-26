@@ -1,5 +1,32 @@
 # Progress
 
+## UI checklist
+
+Mirrors GitHub issue #14. A feature pull request ships the dashboard change or says "no UI impact" under a UI changes heading.
+
+**Shipped**
+
+- [x] Change Radar page (#1)
+- [x] Drift page (#8), with ACL-projected metadata
+
+**Milestone 3**
+
+- [ ] Architecture page: React Flow service map with library, service-call and co-change edges, file and line evidence per edge, an export button, and the same ACL projection as the API. A hidden service looks exactly like one that doesn't exist ("not found").
+- [ ] Architecture link in the navigation and on the home page
+
+**AI providers**
+
+- [x] Provider and model label on every generated answer
+- [x] Persistent banner whenever a cloud provider is on, saying redacted, access-filtered data leaves this Mac
+- [x] Read-only Settings/About panel. No key display or entry anywhere, and the session token stays server-side.
+
+**General**
+
+- [ ] Clear empty states on Drift and Architecture, plus consistent 401 and 404 states
+- [ ] Check that `./run.sh --dashboard` keeps the dashboard on 127.0.0.1:3000 (test is on the scripts pull request)
+- [ ] Finding detail view with its evidence list
+- [ ] Demo fixture that triggers all four drift types
+
 ## Milestone 2 — cross-source drift and dashboard
 
 Drift analyzers run on the same events, evidence, findings, and access checks as Change Radar.

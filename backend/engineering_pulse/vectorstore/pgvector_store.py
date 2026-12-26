@@ -15,6 +15,21 @@ def _literal(embedding: list[float]) -> str:
     return "[" + ",".join(f"{value:.6f}" for value in embedding) + "]"
 
 
+class EmbeddingModelMismatch(RuntimeError):
+    """A collection already stores vectors from a different model or dimension."""
+
+
+def identities_conflict(
+    existing: list[tuple[str | None, int | None]],
+    model: str,
+    dimensions: int,
+) -> bool:
+    for name, dims in existing:
+        if name != model or dims != dimensions:
+            return True
+    return False
+
+
 class PgVectorStore:
     def upsert(
         self,
@@ -26,17 +41,35 @@ class PgVectorStore:
         content_hash: str,
         acl_resource_type: str,
         acl_resource_id: str,
+        embed_model: str = "nomic-embed-text",
+        embed_dimensions: int | None = None,
     ) -> None:
+        dimensions = embed_dimensions if embed_dimensions is not None else len(embedding)
+        rows = session.execute(
+            text(
+                """
+                SELECT DISTINCT embed_model, embed_dimensions
+                FROM embeddings
+                WHERE collection = :collection
+                """
+            ),
+            {"collection": collection},
+        ).all()
+        existing = [(None if row[0] is None else str(row[0]), None if row[1] is None else int(row[1])) for row in rows]
+        if identities_conflict(existing, embed_model, dimensions):
+            raise EmbeddingModelMismatch(
+                f"collection {collection} already uses another embedding model or dimension"
+            )
         session.execute(
             text(
                 """
                 INSERT INTO embeddings (
                     id, evidence_id, collection, embedding, content_hash,
-                    acl_resource_type, acl_resource_id
+                    embed_model, embed_dimensions, acl_resource_type, acl_resource_id
                 )
                 VALUES (
                     :id, :evidence_id, :collection, CAST(:embedding AS vector), :content_hash,
-                    :acl_resource_type, :acl_resource_id
+                    :embed_model, :embed_dimensions, :acl_resource_type, :acl_resource_id
                 )
                 ON CONFLICT (evidence_id, collection) DO NOTHING
                 """
@@ -47,6 +80,8 @@ class PgVectorStore:
                 "collection": collection,
                 "embedding": _literal(embedding),
                 "content_hash": content_hash,
+                "embed_model": embed_model,
+                "embed_dimensions": dimensions,
                 "acl_resource_type": acl_resource_type,
                 "acl_resource_id": acl_resource_id,
             },
