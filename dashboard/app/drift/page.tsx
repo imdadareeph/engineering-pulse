@@ -1,46 +1,6 @@
-import { AnswerLabel, EvidenceList, Filters, Nav, firstParam, loadReport } from "../ui";
-
-const DRIFT_TYPES = [
-  "DEPENDENCY_VERSION_INCONSISTENT",
-  "DEPENDENCY_UPGRADE_MISSED",
-  "CONFIG_KEY_MISSING_IN_ENV",
-  "CONFIG_DRIFT_UNTICKETED",
-] as const;
-
-type Evidence = { uri: string; source_type: string; resource_id: string };
-type DriftFinding = {
-  id: string;
-  finding_type: string;
-  title: string;
-  description: string;
-  repository?: string;
-  severity?: string;
-  metadata?: {
-    key_path?: string;
-    environment?: string;
-    present_in?: string[];
-    reference_environments?: string[];
-    coordinate?: string;
-    current_version?: string;
-    upgraded_version?: string;
-  };
-  evidence?: Evidence[];
-  correlation?: {
-    jira_keys?: string[];
-    confluence_pages?: string[];
-    commits?: string[];
-    pull_requests?: string[];
-  };
-};
-
-type DriftReport = {
-  summary?: string;
-  detail?: string;
-  window?: { label?: string; start?: string; end?: string };
-  findings?: DriftFinding[];
-  evidence_references?: string[];
-  model?: { provider?: string; model?: string };
-};
+import { AnswerLabel } from "../components/llm";
+import { EvidenceList, Filters, FindingChip, PageHeader, StatusChip } from "../components/ui";
+import { DRIFT_TYPES, firstParam, formatWindow, listOrNone, loadReport, type DriftReport } from "../lib/reports";
 
 export default async function DriftPage({
   searchParams,
@@ -60,40 +20,52 @@ export default async function DriftPage({
 
   return (
     <main>
-      <Nav current="drift" />
-      <p className="muted">Engineering Pulse · local</p>
-      <h1>Drift</h1>
-      <p className="muted">
-        {report.window?.label ?? `last ${days} days`}
-        {report.window?.start ? ` · ${report.window.start} to ${report.window.end}` : ""}
-      </p>
+      <PageHeader
+        eyebrow="Engineering Pulse · local"
+        title="Drift"
+        subtitle={`${report.window?.label ?? `last ${days} days`}${
+          report.window?.start ? ` · ${formatWindow(report.window.start)} to ${formatWindow(report.window.end)}` : ""
+        }`}
+      />
       <Filters days={days} repository={repository} findingType={findingType} types={DRIFT_TYPES} />
-      {report.detail ? <p>{report.detail}</p> : null}
+      {report.detail ? (
+        <div className="alert alert-error" role="status">
+          <strong>Could not load the live drift report.</strong>
+          <p>{report.detail}</p>
+        </div>
+      ) : null}
       {report.summary ? (
-        <section className="card">
-          <h2>Summary</h2>
+        <section className="card card-static" style={{ marginTop: 24 }}>
+          <StatusChip kind="active">Window summary</StatusChip>
+          <h2 className="text-h2" style={{ marginTop: 12 }}>
+            Summary
+          </h2>
           <AnswerLabel provider={report.model?.provider} model={report.model?.model} />
           <p>{report.summary}</p>
         </section>
       ) : null}
+      {findings.length === 0 && !report.detail ? (
+        <div className="empty-state" style={{ marginTop: 24 }}>
+          No drift findings match these filters. Clear the repository or finding type and try again.
+        </div>
+      ) : null}
       {findings.map((finding) => {
         const correlation = finding.correlation ?? {};
         return (
-          <section className="card" key={finding.id}>
-            <h2>
-              <code>{finding.finding_type}</code>
-            </h2>
-            <p>
+          <section className="card card-static" key={finding.id} style={{ marginTop: 24 }}>
+            <div className="chip-row">
+              <FindingChip type={finding.finding_type} />
+              {finding.severity ? <StatusChip kind="warning">{finding.severity}</StatusChip> : null}
+            </div>
+            <h2 className="text-h2" style={{ marginTop: 12 }}>
               {finding.repository ? `${finding.repository}: ` : ""}
               {finding.title}
-            </p>
+            </h2>
             {finding.metadata?.key_path ? (
               <p className="muted">
-                {finding.metadata.key_path}
+                <code>{finding.metadata.key_path}</code>
                 {finding.metadata.environment ? ` · ${finding.metadata.environment}` : ""}
-                {finding.metadata.present_in?.length
-                  ? ` · present in ${finding.metadata.present_in.join(", ")}`
-                  : ""}
+                {finding.metadata.present_in?.length ? ` · present in ${finding.metadata.present_in.join(", ")}` : ""}
                 {finding.metadata.reference_environments?.length
                   ? ` · compared with ${finding.metadata.reference_environments.join(", ")}`
                   : ""}
@@ -101,7 +73,7 @@ export default async function DriftPage({
             ) : null}
             {finding.metadata?.coordinate ? (
               <p className="muted">
-                {finding.metadata.coordinate}
+                <code>{finding.metadata.coordinate}</code>
                 {finding.metadata.current_version ? ` is ${finding.metadata.current_version}` : ""}
                 {finding.metadata.upgraded_version ? `, others are on ${finding.metadata.upgraded_version}` : ""}
               </p>
@@ -115,17 +87,12 @@ export default async function DriftPage({
           </section>
         );
       })}
-      <section className="card">
-        <h2>All evidence</h2>
-        <EvidenceList uris={report.evidence_references ?? []} />
+      <section className="card card-static" style={{ marginTop: 24 }}>
+        <h2 className="text-h2">All evidence</h2>
+        <div style={{ marginTop: 16 }}>
+          <EvidenceList uris={report.evidence_references ?? []} />
+        </div>
       </section>
     </main>
   );
-}
-
-function listOrNone(values: string[] | undefined): string {
-  if (!values || values.length === 0) {
-    return "none";
-  }
-  return values.join(", ");
 }

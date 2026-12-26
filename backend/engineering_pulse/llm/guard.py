@@ -46,10 +46,10 @@ def _walk_text(value: Any) -> list[str]:
             parts.extend(_walk_text(item))
         return parts
     if isinstance(value, list | tuple):
-        parts: list[str] = []
+        collected: list[str] = []
         for item in value:
-            parts.extend(_walk_text(item))
-        return parts
+            collected.extend(_walk_text(item))
+        return collected
     return []
 
 
